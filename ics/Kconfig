@@ -1,0 +1,32 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+menu "ICS Products Configuration"
+
+menu "ICS common storage configuration"
+depends on MMCSD
+
+config ICS_SD_FACTORY_FIRMWARE_SIZE_MB
+	int "Factory fallback firmware partition size (MB)"
+	default 32
+	range 1 1024
+	help
+	  Firmware 分区大小（单位 MB）。当 SD 卡不存在 GPT 或 GPT 解析失败时，
+	  板级代码会按固定布局创建 fallback 分区，此参数控制 firmware 分区大小。
+
+config ICS_SD_FACTORY_ACTIVE_SIZE_MB
+	int "Factory fallback activeCodeArea partition size (MB)"
+	default 1
+	range 1 128
+	help
+	  activeCodeArea 分区大小（单位 MB）。用于保存激活码等关键数据。
+
+endmenu
+
+source "$APPSDIR/ics/EmbedXrpc/Kconfig"
+source "$APPSDIR/ics/ics_boot/Kconfig"
+source "$APPSDIR/ics/NativeAot/Kconfig"
+endmenu
+

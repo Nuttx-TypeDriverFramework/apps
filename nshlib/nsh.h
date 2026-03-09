@@ -1511,6 +1511,17 @@ int nsh_foreach_var(FAR struct nsh_vtbl_s *vtbl, nsh_foreach_var_t cb,
                     FAR void *arg);
 #endif
 
+
+#ifdef CONFIG_MONO_VM
+int cmd_mono_auto_run(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv);
+#endif
+
+int cmd_thread_dump(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv);
+
+#ifdef CONFIG_ICS_NATIVEAOT_NSH_SUPPORT
+int cmd_nativeaot(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv);
+#endif
+
 #if defined(__cplusplus)
 }
 #endif

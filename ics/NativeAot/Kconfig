@@ -1,0 +1,45 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config ICS_CSHARP
+    bool
+    ---help---
+    Enable ICS CSharp pinvoke support
+
+config DEV_NATIVEAOT
+    bool "DEV NATIVEAOT"
+    select GET_UNIQUEID
+    select ICS_CSHARP
+    select ICS_READFIRMWARE
+    select ICS_EMBEDXRPC
+    default n
+    ---help---
+      Enable NativeAOT support in the development environment.
+
+config ICS_NATIVEAOT_PUBLISH
+    bool "ICS NATIVEAOT PUBLISH"
+    select GET_UNIQUEID
+    select ICS_CSHARP
+    select ICS_READFIRMWARE
+    select ICS_EMBEDXRPC
+    default n
+    ---help---
+      Enable NativeAot support in ICS.
+
+config ICS_NATIVEAOT_CSHARP_OBJECT_FILE_NAME
+    string "ICS NATIVEAOT CSHARP OBJECT FILE NAME"
+    default "CSharp_User.o"
+    depends on (ICS_NATIVEAOT_PUBLISH || DEV_NATIVEAOT)
+    ---help---
+      Specify the name of the object file generated from CSharp code for NativeAot.
+
+config ICS_NATIVEAOT_NSH_SUPPORT
+    bool "ICS NATIVEAOT NSH SUPPORT"
+    select ICS_CSHARP
+    depends on (ICS_NATIVEAOT_PUBLISH || DEV_NATIVEAOT)
+    default n
+    ---help---
+      Enable NSH command support for NativeAot in ICS.
+

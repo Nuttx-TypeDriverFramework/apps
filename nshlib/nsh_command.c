@@ -434,7 +434,7 @@ static const struct cmdmap_s g_cmdmap[] =
 #  endif
 #endif
 
-#if defined(CONFIG_LIBC_NETDB) && !defined(CONFIG_NSH_DISABLE_NSLOOKUP)
+#if defined(CONFIG_LIBC_NETDB) && defined(CONFIG_NET) && !defined(CONFIG_NSH_DISABLE_NSLOOKUP)
   CMD_MAP("nslookup", cmd_nslookup, 2, 2, "<host-name>"),
 #endif
 
@@ -689,6 +689,16 @@ static const struct cmdmap_s g_cmdmap[] =
   CMD_MAP("wait",     cmd_wait,     1, CONFIG_NSH_MAXARGUMENTS,
           "pid1 [pid2 [pid3] ...]"),
 #endif
+
+#ifdef CONFIG_MONO_VM
+  CMD_MAP("mono_auto_run",     cmd_mono_auto_run,     2, 2, "like:mono_auto_run 1"),
+#endif
+
+  CMD_MAP("thdump",     cmd_thread_dump,     2, 2, "like:thdump 1"),
+  
+  #ifdef CONFIG_ICS_NATIVEAOT_NSH_SUPPORT
+  CMD_MAP("nativeaot",     cmd_nativeaot,     2, 64, "like:nativeaot argv1 argv2 ..."),
+  #endif
   CMD_MAP(NULL,       NULL,         1, 1, NULL)
 };
 

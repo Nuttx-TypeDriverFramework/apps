@@ -1,0 +1,14 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+
+config MENU_ICS_BOOT
+	bool "ics bootloader"
+	default n
+	select ICS_READFIRMWARE
+	select ICS_EMBEDXRPC
+	select ICS_HPATCHLITE_WRAPPER
+	---help---
+		enable ics bootloader

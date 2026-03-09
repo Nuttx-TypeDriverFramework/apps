@@ -1,0 +1,11 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config ICS_EMBEDXRPC
+	bool "EmbedXrpc Library"
+	default n
+	help
+	  Enable EmbedXrpc - A lightweight RPC framework designed for embedded systems.
+	  This provides runtime support for RPC communication between embedded components.

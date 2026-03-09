@@ -129,6 +129,16 @@ if(CONFIG_NSH_LIBRARY)
     list(APPEND CSRCS nsh_alias.c)
   endif()
 
+  if(CONFIG_MONO_VM)
+    list(APPEND CSRCS nsh_mono_config_command.c)
+  endif()
+
+   list(APPEND CSRCS nsh_thread_dump.c)
+
+  if(CONFIG_ICS_NATIVEAOT_NSH_SUPPORT)
+    list(APPEND CSRCS nsh_nativeaot.c)
+  endif()
+
   target_sources(apps PRIVATE ${CSRCS})
 
 endif()
