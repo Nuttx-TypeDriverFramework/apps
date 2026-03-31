@@ -1,5 +1,11 @@
 if(CONFIG_ICS_CSHARP)
-    nuttx_add_library(ics_csharp_pinvoke STATIC)
+    if(CONFIG_NATIVEAOT_LINKER_MULTIPLE_ENABLE)
+        add_library(ics_csharp_pinvoke STATIC)
+        nuttx_add_library_internal(ics_csharp_pinvoke)
+    else()
+        nuttx_add_library(ics_csharp_pinvoke STATIC)
+    endif()
+    
     target_sources(ics_csharp_pinvoke PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}/can.c
         ${CMAKE_CURRENT_LIST_DIR}/net.c

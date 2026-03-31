@@ -1517,6 +1517,7 @@ int cmd_mono_auto_run(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv);
 #endif
 
 int cmd_thread_dump(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv);
+int cmd_activecode(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv);
 
 #ifdef CONFIG_ICS_NATIVEAOT_NSH_SUPPORT
 int cmd_nativeaot(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv);

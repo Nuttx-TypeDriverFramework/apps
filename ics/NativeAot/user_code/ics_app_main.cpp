@@ -12,7 +12,6 @@
 #include <ics/nativeaot.h>
 int user_init(int argc, char *argv[]);
 
-
 #define ICS_NATIVEAOT_GC_SEGMENT_ALIGN_BYTES (1024 * 1024)
 
 // 后续增加环境变量支持
@@ -27,6 +26,9 @@ NativeAotProcessEnvironment g_envs[] = {
     {"DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "1"},
     {"DOTNET_Trace","0"},
     {"DOTNET_FOH_SEGMENT_DEFAULT_SIZE","1048576"}, //1MB
+    #if defined(CONFIG_NATIVEAOT_LINKER_MULTIPLE_ENABLE)
+    {"ICS_NATIVEAOT_USER_IMAGE_PATH", "/mnt/sd0/ics/ics_nativeaot_user_PostBuild.bin"},
+    #endif
 
 };
 

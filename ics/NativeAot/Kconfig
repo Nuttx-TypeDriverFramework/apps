@@ -8,8 +8,8 @@ config ICS_CSHARP
     ---help---
     Enable ICS CSharp pinvoke support
 
-config DEV_NATIVEAOT
-    bool "DEV NATIVEAOT"
+config ICS_NATIVEAOT_DEV
+    bool "ICS DEV NATIVEAOT"
     select GET_UNIQUEID
     select ICS_CSHARP
     select ICS_READFIRMWARE
@@ -20,6 +20,7 @@ config DEV_NATIVEAOT
 
 config ICS_NATIVEAOT_PUBLISH
     bool "ICS NATIVEAOT PUBLISH"
+    depends on !ICS_NATIVEAOT_DEV
     select GET_UNIQUEID
     select ICS_CSHARP
     select ICS_READFIRMWARE
@@ -31,15 +32,22 @@ config ICS_NATIVEAOT_PUBLISH
 config ICS_NATIVEAOT_CSHARP_OBJECT_FILE_NAME
     string "ICS NATIVEAOT CSHARP OBJECT FILE NAME"
     default "CSharp_User.o"
-    depends on (ICS_NATIVEAOT_PUBLISH || DEV_NATIVEAOT)
+  depends on (ICS_NATIVEAOT_PUBLISH || ICS_NATIVEAOT_DEV) && !NATIVEAOT_LINKER_MULTIPLE_ENABLE
     ---help---
       Specify the name of the object file generated from CSharp code for NativeAot.
 
 config ICS_NATIVEAOT_NSH_SUPPORT
     bool "ICS NATIVEAOT NSH SUPPORT"
     select ICS_CSHARP
-    depends on (ICS_NATIVEAOT_PUBLISH || DEV_NATIVEAOT)
+    depends on (ICS_NATIVEAOT_PUBLISH || ICS_NATIVEAOT_DEV)
     default n
     ---help---
       Enable NSH command support for NativeAot in ICS.
 
+# 定义NATIVEAOT 使能多次链接
+config NATIVEAOT_LINKER_MULTIPLE_ENABLE
+    bool "NativeAOT Linker Multiple Enable"
+    depends on (ICS_NATIVEAOT_PUBLISH || ICS_NATIVEAOT_DEV)
+    default n
+    ---help---
+      如果使能，则先链接生成一个nuttx.bin,然后得到nuttx符号表,在生成ics_user.ld,根据nuttx符号表+ics_user.ld生成ics_user.bin 

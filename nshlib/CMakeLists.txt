@@ -135,9 +135,7 @@ if(CONFIG_NSH_LIBRARY)
 
    list(APPEND CSRCS nsh_thread_dump.c)
 
-  if(CONFIG_ICS_NATIVEAOT_NSH_SUPPORT)
-    list(APPEND CSRCS nsh_nativeaot.c)
-  endif()
+  list(APPEND CSRCS nsh_nativeaot.c)
 
   target_sources(apps PRIVATE ${CSRCS})
 

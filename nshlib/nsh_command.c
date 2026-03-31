@@ -695,7 +695,9 @@ static const struct cmdmap_s g_cmdmap[] =
 #endif
 
   CMD_MAP("thdump",     cmd_thread_dump,     2, 2, "like:thdump 1"),
-  
+
+  CMD_MAP("activecode",    cmd_activecode,    2, 2, "activecode <64hex>  # –¥»Î/dev/activeCodeArea"),
+
   #ifdef CONFIG_ICS_NATIVEAOT_NSH_SUPPORT
   CMD_MAP("nativeaot",     cmd_nativeaot,     2, 64, "like:nativeaot argv1 argv2 ..."),
   #endif
