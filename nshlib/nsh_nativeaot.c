@@ -88,7 +88,7 @@ int cmd_nativeaot(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv)
 }
 #endif
 
-int cmd_activecode(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv)
+int cmd_write_activecode(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv)
 {
     unsigned char active_code[ACTIVE_CODE_BINARY_LEN];
     int fd;
@@ -118,14 +118,51 @@ int cmd_activecode(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv)
     if (write(fd, active_code, ACTIVE_CODE_BINARY_LEN) != ACTIVE_CODE_BINARY_LEN)
     {
         nsh_error(vtbl, g_fmtcmdfailed, argv[0], "write", NSH_ERRNO);
-        goto out;
+        goto write_out;
     }
 
     nsh_output(vtbl, "active code written to %s (%d bytes)\n",
                ACTIVE_CODE_DEVICE_PATH, ACTIVE_CODE_BINARY_LEN);
     ret = OK;
 
-out:
+write_out:
+    close(fd);
+    return ret;
+}
+
+int cmd_read_activecode(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv)
+{
+    unsigned char active_code[ACTIVE_CODE_BINARY_LEN];
+    int fd;
+    int ret = ERROR;
+
+    if (argc != 1)
+    {
+        nsh_output(vtbl, "Usage: %s\n", argv[0]);
+        return ERROR;
+    }
+
+    fd = open(ACTIVE_CODE_DEVICE_PATH, O_RDONLY);
+    if (fd < 0)
+    {
+        nsh_error(vtbl, g_fmtcmdfailed, argv[0], "open", NSH_ERRNO);
+        return ERROR;
+    }
+
+    if (read(fd, active_code, ACTIVE_CODE_BINARY_LEN) != ACTIVE_CODE_BINARY_LEN)
+    {
+        nsh_error(vtbl, g_fmtcmdfailed, argv[0], "read", NSH_ERRNO);
+        goto read_out;
+    }
+
+    nsh_output(vtbl, "active code read from %s:\n", ACTIVE_CODE_DEVICE_PATH);
+    for (int i = 0; i < ACTIVE_CODE_BINARY_LEN; ++i)
+    {
+        nsh_output(vtbl, "%02x", active_code[i]);
+    }
+    nsh_output(vtbl, "\n");
+    ret = OK;
+read_out:
     close(fd);
     return ret;
 }
