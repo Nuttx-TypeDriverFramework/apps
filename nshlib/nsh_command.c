@@ -168,6 +168,14 @@ static const struct cmdmap_s g_cmdmap[] =
   CMD_MAP("cd",       cmd_cd,       1, 2, "[<dir-path>|-|~|..]"),
 #endif
 
+#if defined(CONFIG_FS_PERMISSION) && !defined(CONFIG_NSH_DISABLE_CHMOD)
+  CMD_MAP("chmod",    cmd_chmod,    3, 3, "<octal-mode> <path>"),
+#endif
+
+#if defined(CONFIG_FS_PERMISSION) && !defined(CONFIG_NSH_DISABLE_CHOWN)
+  CMD_MAP("chown",    cmd_chown,    3, 3, "[<uid>][:<gid>] <path>"),
+#endif
+
 #ifndef CONFIG_NSH_DISABLE_CP
   CMD_MAP("cp",       cmd_cp,       3, 4, "[-r] <source-path> <dest-path>"),
 #endif
@@ -696,8 +704,8 @@ static const struct cmdmap_s g_cmdmap[] =
 
   CMD_MAP("thdump",     cmd_thread_dump,     2, 2, "like:thdump 1"),
 
-  CMD_MAP("write_activecode",    cmd_write_activecode,    2, 2, "<64hex>  # ÂÜôÂÖ•/dev/activeCodeArea"),
-  CMD_MAP("read_activecode",    cmd_read_activecode,    1, 1, "# ËØªÂèñ/dev/activeCodeArea"),
+  CMD_MAP("write_activecode",    cmd_write_activecode,    2, 2, "<64hex>  # –¥»Î/dev/activeCodeArea"),
+  CMD_MAP("read_activecode",    cmd_read_activecode,    1, 1, "# ∂¡»°/dev/activeCodeArea"),
 
   #ifdef CONFIG_ICS_NATIVEAOT_NSH_SUPPORT
   CMD_MAP("nativeaot",     cmd_nativeaot,     2, 64, "like:nativeaot argv1 argv2 ..."),

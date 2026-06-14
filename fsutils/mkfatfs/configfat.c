@@ -29,7 +29,7 @@
 #include <inttypes.h>
 #include <stdint.h>
 #include <string.h>
-#include <debug.h>
+#include <nuttx/debug.h>
 #include <errno.h>
 
 #include "fsutils/mkfatfs.h"
@@ -121,13 +121,8 @@ static inline uint32_t
 mkfatfs_nfatsect12(FAR struct fat_format_s *fmt, FAR struct fat_var_s *var,
                    uint32_t navailsects)
 {
-#ifdef CONFIG_HAVE_LONG_LONG
   uint64_t denom;
   uint64_t number;
-#else
-  uint32_t denom;
-  uint32_t number;
-#endif
 
   /* For FAT12, the cluster number is held in a 12-bit number or 1.5 bytes
    * per cluster reference.  So each FAT sector will hold sectorsize/1.5
@@ -156,25 +151,12 @@ mkfatfs_nfatsect12(FAR struct fat_format_s *fmt, FAR struct fat_var_s *var,
    *   navailsects > 0x55555555 - 2 * clustersize
    */
 
-#ifndef CONFIG_HAVE_LONG_LONG
-  if (navailsects <= (0x55555555 - (1 << (fmt->ff_clustshift + 1))))
-    {
-#endif
-
-      denom = (fmt->ff_nfats << 1) + fmt->ff_nfats
-            + (var->fv_sectorsize << (fmt->ff_clustshift + 1));
-      number = (navailsects << 1) + navailsects
-            + (1 << (fmt->ff_clustshift + 2))
-            + (1 << (fmt->ff_clustshift + 1));
-      return (uint32_t)((number + denom - 1) / denom);
-
-#ifndef CONFIG_HAVE_LONG_LONG
-    }
-  else
-    {
-      return 0;
-    }
-#endif
+  denom = (fmt->ff_nfats << 1) + fmt->ff_nfats
+        + (var->fv_sectorsize << (fmt->ff_clustshift + 1));
+  number = (navailsects << 1) + navailsects
+        + (1 << (fmt->ff_clustshift + 2))
+        + (1 << (fmt->ff_clustshift + 1));
+  return (uint32_t)((number + denom - 1) / denom);
 }
 
 /****************************************************************************
@@ -201,13 +183,8 @@ static inline uint32_t
 mkfatfs_nfatsect16(FAR struct fat_format_s *fmt, FAR struct fat_var_s *var,
                    uint32_t navailsects)
 {
-#ifdef CONFIG_HAVE_LONG_LONG
   uint64_t denom;
   uint64_t number;
-#else
-  uint32_t denom;
-  uint32_t number;
-#endif
 
   /* For FAT16, the cluster number is held in a 16-bit number or 2 bytes per
    * cluster reference.  So each FAT sector will hold sectorsize/2 cluster
@@ -270,13 +247,8 @@ static inline uint32_t
 mkfatfs_nfatsect32(FAR struct fat_format_s *fmt, FAR struct fat_var_s *var,
                    uint32_t navailsects)
 {
-#ifdef CONFIG_HAVE_LONG_LONG
   uint64_t denom;
   uint64_t number;
-#else
-  uint32_t denom;
-  uint32_t number;
-#endif
 
   /* For FAT32, the cluster number is held in a 32-bit number or 4 bytes per
    * cluster reference.  So each FAT sector will hold sectorsize/4 cluster
@@ -343,8 +315,6 @@ static inline uint8_t
 mkfatfs_clustersearchlimits(FAR struct fat_format_s *fmt,
                             FAR struct fat_var_s *var)
 {
-  UNUSED(var);
-
   uint8_t mxclustshift;
 
   /* Did the caller already pick the cluster size?  If not, the clustshift
@@ -353,43 +323,65 @@ mkfatfs_clustersearchlimits(FAR struct fat_format_s *fmt,
 
   if (fmt->ff_clustshift == 0xff)
     {
-      /* Pick a starting size based on the number of sectors on the device */
-
-      if (fmt->ff_nsectors < 2048)
+      if (var->fv_fattype == 32)
         {
-          /* 2k sectors, start with 1 sector/cluster. */
+          /* For FAT32: find the smallest clustshift that still yields at
+           * least FAT_MINCLUST32 clusters, so the upward search loop can
+           * succeed without overshooting past the minimum cluster count.
+           * Start at 0 (1 sector/cluster) and increment until the next
+           * shift would drop below the FAT32 minimum cluster threshold.
+           */
 
           fmt->ff_clustshift = 0;
-        }
-      else if (fmt->ff_nsectors  < 4096)
-        {
-          /* 4k sectors, start with 2 sector/cluster. */
-
-          fmt->ff_clustshift = 1;
-        }
-      else if (fmt->ff_nsectors  < 8192)
-        {
-          /* 8k sectors, start with 4 sector/cluster. */
-
-          fmt->ff_clustshift = 2;
-        }
-      else if (fmt->ff_nsectors  < 16384)
-        {
-          /* 16k sectors, start with 8 sector/cluster. */
-
-          fmt->ff_clustshift = 3;
-        }
-      else if (fmt->ff_nsectors  < 32768)
-        {
-          /* 32k sectors, start with 16 sector/cluster. */
-
-          fmt->ff_clustshift = 4;
+          while (fmt->ff_clustshift < 7 &&
+                 (fmt->ff_nsectors >> (fmt->ff_clustshift + 1)) >
+                   FAT_MINCLUST32)
+            {
+              fmt->ff_clustshift++;
+            }
         }
       else
         {
-          /* Otherwise, 32 sector/cluster. */
+          /* Pick a starting size based on the number of sectors on the
+           * device (FAT12/16 heuristic)
+           */
 
-          fmt->ff_clustshift = 5;
+          if (fmt->ff_nsectors < 2048)
+            {
+              /* 2k sectors, start with 1 sector/cluster. */
+
+              fmt->ff_clustshift = 0;
+            }
+          else if (fmt->ff_nsectors  < 4096)
+            {
+              /* 4k sectors, start with 2 sector/cluster. */
+
+              fmt->ff_clustshift = 1;
+            }
+          else if (fmt->ff_nsectors  < 8192)
+            {
+              /* 8k sectors, start with 4 sector/cluster. */
+
+              fmt->ff_clustshift = 2;
+            }
+          else if (fmt->ff_nsectors  < 16384)
+            {
+              /* 16k sectors, start with 8 sector/cluster. */
+
+              fmt->ff_clustshift = 3;
+            }
+          else if (fmt->ff_nsectors  < 32768)
+            {
+              /* 32k sectors, start with 16 sector/cluster. */
+
+              fmt->ff_clustshift = 4;
+            }
+          else
+            {
+              /* Otherwise, 32 sector/cluster. */
+
+              fmt->ff_clustshift = 5;
+            }
         }
 
       /* Wherever the search starts, it will end with the maximum of
