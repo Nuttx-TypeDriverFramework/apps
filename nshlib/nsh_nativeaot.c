@@ -80,13 +80,6 @@ static int activecode_parse_ascii_hex(const char *input,
     return 0;
 }
 
-#ifdef CONFIG_ICS_NATIVEAOT_NSH_SUPPORT
-int nativeaot_main(int argc, char *argv[]);
-int cmd_nativeaot(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv)
-{
-    return nativeaot_main(argc, argv);
-}
-#endif
 
 int cmd_write_activecode(FAR struct nsh_vtbl_s *vtbl, int argc, char **argv)
 {
