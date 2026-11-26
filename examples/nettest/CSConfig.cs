@@ -95,7 +95,7 @@ internal sealed class NettestMenu : Menu
                 .Prompt("Target1 priority")
                 .Default(100);
 
-            if (Symbols.NetLoopback.Value || Symbols.Ieee802154Loopback.Value || Symbols.PktradioLoopback.Value)
+            if (Symbols.NetLoopback.Raw | Symbols.Ieee802154Loopback.Raw | Symbols.PktradioLoopback.Raw)
             {
                 ExamplesNettestLoopback = this.Config<bool>("EXAMPLES_NETTEST_LOOPBACK")
                     .Prompt("Loopback test")

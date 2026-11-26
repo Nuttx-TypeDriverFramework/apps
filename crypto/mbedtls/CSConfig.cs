@@ -215,7 +215,7 @@ internal sealed class MbedtlsMenu : Menu
                     .Default(false);
             }
 
-            if (Symbols.DevRandom.Value)
+            if (Symbols.DevRandom.Raw)
             {
                 MbedtlsEntropyHardwareAlt = this.Config<bool>("MBEDTLS_ENTROPY_HARDWARE_ALT")
                     .Prompt("Uncomment this macro to let mbed TLS use your own implementation of a hardware entropy collector.")
@@ -568,7 +568,7 @@ internal sealed class MbedtlsMenu : Menu
                 .Prompt("Enable support for PKCS#1 v2.1 encoding.")
                 .Default(true);
 
-            if (Symbols.DevRandom.Value)
+            if (Symbols.DevRandom.Raw)
             {
                 MbedtlsPsaCryptoExternalRng = this.Config<bool>("MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG")
                     .Prompt("Make the PSA Crypto module use an external random generator provided by a driver, instead of Mbed TLS's entropy and DRBG modules.")

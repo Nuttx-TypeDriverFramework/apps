@@ -15,13 +15,6 @@ internal sealed class NetlibMenu : Menu
                 .Prompt("Network support library")
                 .Default(false)
                 .Help("Enable support for the network support library.");
-            if (Symbols.NetutilsNetlib.Value)
-            {
-                if (Symbols.WirelessIeee802154.Value)
-                {
-                    Symbols.Ieee802154Libmac.Value = true;
-                }
-            }
         }
 
         if (NetutilsNetlib.Value)

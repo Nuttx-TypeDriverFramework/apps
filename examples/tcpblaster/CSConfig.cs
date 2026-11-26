@@ -113,7 +113,7 @@ internal sealed class TcpblasterMenu : Menu
                 .Default(false)
                 .Help("Client will use poll() to verify that recv() will not block.  This\ndoes not improve performance (in fact, it will degrade perform\nslightly).  But it is useful for verifying that poll() can be used\nto pace input.");
 
-            if (Symbols.NetLoopback.Value || Symbols.Ieee802154Loopback.Value || Symbols.PktradioLoopback.Value)
+            if (Symbols.NetLoopback.Raw | Symbols.Ieee802154Loopback.Raw | Symbols.PktradioLoopback.Raw)
             {
                 ExamplesTcpblasterLoopback = this.Config<bool>("EXAMPLES_TCPBLASTER_LOOPBACK")
                     .Prompt("Loopback test")

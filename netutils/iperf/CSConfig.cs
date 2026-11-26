@@ -43,9 +43,9 @@ internal sealed class IperfMenu : Menu
 
             NetutilsIperftestDevname = this.Config<string>("NETUTILS_IPERFTEST_DEVNAME")
                 .Prompt("iperf Network device")
-                .Default("wlan0", when: static () => Symbols.DriversIeee80211.Value)
-                .Default("wpan0", when: static () => Symbols.Net6Lowpan.Value)
-                .Default("sl0", when: static () => Symbols.NetSlip.Value)
+                .Default("wlan0", when: static () => Symbols.DriversIeee80211.Raw)
+                .Default("wpan0", when: static () => Symbols.Net6Lowpan.Raw)
+                .Default("sl0", when: static () => Symbols.NetSlip.Raw)
                 .Default("tun0", when: static () => Symbols.NetTun.Value)
                 .Default("can0", when: static () => Symbols.NetCan.Value)
                 .Default("eth0", when: static () => Symbols.NetEthernet.Value)

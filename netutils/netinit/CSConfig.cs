@@ -99,7 +99,7 @@ internal sealed class NetinitMenu : Menu
                     .Help("Normally debug output is controlled by DEBUG_NET.  However, that\nwill generate a LOT of debug output, especially if CONFIG_DEBUG_INFO is\nalso selected.  This option is intended to force verbose debug\noutput from the network initialization logic even if CONFIG_DEBUG_NET\nor CONFIG_DEBUG_INFO are not selected.  This allows for focused, unit-\nlevel debug of the network initialization logic.");
             }
 
-            if (Symbols.NetEthernet.Value || !Symbols.Net6Lowpan.Value)
+            if (Symbols.NetEthernet.Raw | !Symbols.Net6Lowpan.Raw)
             {
                 IpAddressConfiguration = this.Add(new NetinitIpAddressConfigurationMenu());
             }
@@ -149,7 +149,7 @@ internal sealed class NetinitMenu : Menu
                     }
                 });
 
-                if (SelectedMacAddressSelection.Is(MacAddressSelection.Swmac) && (Symbols.NetEthernet.Value || Symbols.Net6Lowpan.Value))
+                if ((RuleValue)(SelectedMacAddressSelection.Is(MacAddressSelection.Swmac)) & (Symbols.NetEthernet.Raw | Symbols.Net6Lowpan.Raw))
                 {
                     NetinitMacaddr1 = this.Config<Hex>("NETINIT_MACADDR_1")
                         .Prompt("Fixed MAC address (bytes 0-3)")
@@ -157,17 +157,17 @@ internal sealed class NetinitMenu : Menu
                         .Help("If the hardware has no built-in MAC address and if the NETINIT_SWMAC\noption is selected, then the fixed, software-assigned MAC address\nMAC address must provided with this selection.  This setting provides\nthe least significant 4 bytes of the 6-8 byte MAC address.");
                 }
 
-                if (SelectedMacAddressSelection.Is(MacAddressSelection.Swmac) && (Symbols.NetEthernet.Value || Symbols.Net6Lowpan.Value))
+                if ((RuleValue)(SelectedMacAddressSelection.Is(MacAddressSelection.Swmac)) & (Symbols.NetEthernet.Raw | Symbols.Net6Lowpan.Raw))
                 {
                     NetinitMacaddr2 = this.Config<Hex>("NETINIT_MACADDR_2")
                         .Prompt("Fixed MAC address (bytes 4-5/7)")
                         .Default(static () => RuleValue.From("0x00e0"), when: static () => Symbols.NetEthernet.Value)
-                        .Default(static () => RuleValue.From("0x00fade00"), when: static () => !Symbols.NetEthernet.Value && Symbols.Net6Lowpan.Value)
+                        .Default(static () => RuleValue.From("0x00fade00"), when: static () => (RuleValue)(!Symbols.NetEthernet.Value) & Symbols.Net6Lowpan.Raw)
                         .Help("If the hardware has no built-in MAC address and if the NETINIT_SWMAC\noption is selected, then the fixed, software-assigned MAC address\nMAC address must provided with this selection.  This setting provides\nthe least significant 2-4 bytes of the 6-8 byte MAC address.");
                 }
             }
 
-            if (Symbols.Net.Value && Symbols.WirelessWapi.Value)
+            if (Symbols.Net.Raw & Symbols.WirelessWapi.Raw)
             {
                 WapiConfiguration = this.Add(new NetinitWapiConfigurationMenu());
             }

@@ -1,0 +1,15 @@
+if(CONFIG_TESTING_TYPED_UART AND CONFIG_OS_UART)
+  nuttx_add_application(
+    NAME
+    ${CONFIG_TESTING_TYPED_UART_PROGNAME}
+    SRCS
+    typed_uart_test_main.c
+    STACKSIZE
+    ${CONFIG_TESTING_TYPED_UART_STACKSIZE}
+    PRIORITY
+    ${CONFIG_TESTING_TYPED_UART_PRIORITY}
+    COMPILE_FLAGS
+    -Wall
+    -Wextra
+    -Werror)
+endif()

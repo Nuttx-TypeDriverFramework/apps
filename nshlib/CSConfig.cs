@@ -27,15 +27,11 @@ internal sealed class NshlibNshLibraryMenu : Menu
     public Config<string> NshSymtabArrayname { get; private set; } = null!;
     public Config<string> NshSymtabCountname { get; private set; } = null!;
     public NshlibDisableIndividualCommandsMenu DisableIndividualCommands { get; private set; } = null!;
-    public Config<int> NshMmcsdminor { get; private set; } = null!;
-    public Config<int> NshMmcsdslotno { get; private set; } = null!;
-    public Config<int> NshMmcsdspiportno { get; private set; } = null!;
     public NshlibConfigureCommandOptionsMenu ConfigureCommandOptions { get; private set; } = null!;
     public Config<int> NshFileiosize { get; private set; } = null!;
     public Config<bool> NshStrerror { get; private set; } = null!;
     public NshlibScriptingSupportMenu ScriptingSupport { get; private set; } = null!;
     public NshlibConsoleConfigurationMenu ConsoleConfiguration { get; private set; } = null!;
-    public NshlibUsbDeviceTraceSupportMenu UsbDeviceTraceSupport { get; private set; } = null!;
     public NshlibNetworkingConfigurationMenu NetworkingConfiguration { get; private set; } = null!;
     public NshlibTelnetConfigurationMenu TelnetConfiguration { get; private set; } = null!;
     public Config<bool> NshLogin { get; private set; } = null!;
@@ -147,27 +143,6 @@ internal sealed class NshlibNshLibraryMenu : Menu
 
             DisableIndividualCommands = this.Add(new NshlibDisableIndividualCommandsMenu());
 
-            if (Symbols.Mmcsd.Value)
-            {
-                NshMmcsdminor = this.Config<int>("NSH_MMCSDMINOR")
-                    .Prompt("MMC/SD minor device number")
-                    .Default(0)
-                    .Help("If the architecture supports an MMC/SD slot and if the NSH\narchitecture specific logic is present, this option will provide\nthe MMC/SD minor number, i.e., the MMC/SD block driver will\nbe registered as /dev/mmcsdN where N is the minor number.\nDefault is zero.");
-
-                NshMmcsdslotno = this.Config<int>("NSH_MMCSDSLOTNO")
-                    .Prompt("MMC/SD slot number")
-                    .Default(0)
-                    .Help("If board-specific NSH start-up supports more than one MMC/SD slot, then this setting\nshould be provided to indicate which slot should be used.  Default: 0.");
-
-                if (Symbols.MmcsdSpi.Value)
-                {
-                    NshMmcsdspiportno = this.Config<int>("NSH_MMCSDSPIPORTNO")
-                        .Prompt("MMC/SD SPI device number")
-                        .Default(0)
-                        .Help("If board-specif NSH start-up logic will mount an SPI-based MMC/SD volume, then this\nsetting may be needed to tell the board logic which SPI bus to use.  Default: 0\n(meaning is board-specific).");
-                }
-            }
-
             ConfigureCommandOptions = this.Add(new NshlibConfigureCommandOptionsMenu());
 
             NshFileiosize = this.Config<int>("NSH_FILEIOSIZE")
@@ -187,11 +162,6 @@ internal sealed class NshlibNshLibraryMenu : Menu
             ScriptingSupport = this.Add(new NshlibScriptingSupportMenu());
 
             ConsoleConfiguration = this.Add(new NshlibConsoleConfigurationMenu());
-
-            if (Symbols.Usbdev.Value && (Symbols.DebugFeatures.Value || Symbols.UsbdevTrace.Value))
-            {
-                UsbDeviceTraceSupport = this.Add(new NshlibUsbDeviceTraceSupportMenu());
-            }
 
             if (Symbols.Net.Value)
             {
@@ -480,7 +450,6 @@ internal sealed class NshlibDisableIndividualCommandsMenu : Menu
     public Config<bool> NshDisableNslookup { get; private set; } = null!;
     public Config<bool> NshDisablePasswd { get; private set; } = null!;
     public Config<bool> NshDisablePidof { get; private set; } = null!;
-    public Config<bool> NshDisablePmconfig { get; private set; } = null!;
     public Config<bool> NshDisablePoweroff { get; private set; } = null!;
     public Config<bool> NshDisablePrintf { get; private set; } = null!;
     public Config<bool> NshDisablePs { get; private set; } = null!;
@@ -496,8 +465,6 @@ internal sealed class NshlibDisableIndividualCommandsMenu : Menu
     public Config<bool> NshDisableRm { get; private set; } = null!;
     public Config<bool> NshDisableRmdir { get; private set; } = null!;
     public Config<bool> NshDisableRoute { get; private set; } = null!;
-    public Config<bool> NshDisableRpmsg { get; private set; } = null!;
-    public Config<bool> NshDisableRptun { get; private set; } = null!;
     public Config<bool> NshDisableSet { get; private set; } = null!;
     public Config<bool> NshDisableSource { get; private set; } = null!;
     public Config<bool> NshDisableShutdown { get; private set; } = null!;
@@ -589,7 +556,7 @@ internal sealed class NshlibDisableIndividualCommandsMenu : Menu
 
         NshDisableDate = this.Config<bool>("NSH_DISABLE_DATE")
             .Prompt("Disable date")
-            .Default(static () => Symbols.DefaultSmall.Value || !Symbols.Rtc.Value);
+            .Default(true);
 
         NshDisableDf = this.Config<bool>("NSH_DISABLE_DF")
             .Prompt("Disable df")
@@ -798,13 +765,6 @@ internal sealed class NshlibDisableIndividualCommandsMenu : Menu
                 .Default(static () => Symbols.DefaultSmall.Value);
         }
 
-        if (Symbols.Pm.Value)
-        {
-            NshDisablePmconfig = this.Config<bool>("NSH_DISABLE_PMCONFIG")
-                .Prompt("Disable pmconfig")
-                .Default(static () => Symbols.DefaultSmall.Value);
-        }
-
         if (Symbols.BoardctlPoweroff.Value)
         {
             NshDisablePoweroff = this.Config<bool>("NSH_DISABLE_POWEROFF")
@@ -894,20 +854,6 @@ internal sealed class NshlibDisableIndividualCommandsMenu : Menu
                 .Default(static () => Symbols.DefaultSmall.Value);
         }
 
-        if (Symbols.Rpmsg.Value)
-        {
-            NshDisableRpmsg = this.Config<bool>("NSH_DISABLE_RPMSG")
-                .Prompt("Disable rpmsg")
-                .Default(static () => Symbols.DefaultSmall.Value);
-        }
-
-        if (Symbols.Rptun.Value && !NshDisableRpmsg.Value)
-        {
-            NshDisableRptun = this.Config<bool>("NSH_DISABLE_RPTUN")
-                .Prompt("Disable rptun")
-                .Default(static () => Symbols.DefaultSmall.Value);
-        }
-
         NshDisableSet = this.Config<bool>("NSH_DISABLE_SET")
             .Prompt("Disable set")
             .Default(static () => Symbols.DefaultSmall.Value);
@@ -933,7 +879,7 @@ internal sealed class NshlibDisableIndividualCommandsMenu : Menu
 
         NshDisableTimedatectl = this.Config<bool>("NSH_DISABLE_TIMEDATECTL")
             .Prompt("Disable timedatectl")
-            .Default(static () => Symbols.DefaultSmall.Value || !Symbols.LibcLocaltime.Value || !Symbols.Rtc.Value);
+            .Default(true);
 
         NshDisableTest = this.Config<bool>("NSH_DISABLE_TEST")
             .Prompt("Disable test")
@@ -1134,15 +1080,10 @@ internal sealed class NshlibScriptingSupportMenu : Menu
 internal sealed class NshlibConsoleConfigurationMenu : Menu
 {
     public Config<bool> NshConsole { get; private set; } = null!;
-    public Config<bool> NshUsbconsole { get; private set; } = null!;
-    public Config<string> NshUsbcondev { get; private set; } = null!;
-    public Config<int> UsbdevMinor { get; private set; } = null!;
     public Config<bool> NshAltcondev { get; private set; } = null!;
     public Config<string> NshAltstdin { get; private set; } = null!;
     public Config<string> NshAltstdout { get; private set; } = null!;
     public Config<string> NshAltstderr { get; private set; } = null!;
-    public Config<bool> NshUsbkbd { get; private set; } = null!;
-    public Config<string> NshUsbkbdDevname { get; private set; } = null!;
 
     internal NshlibConsoleConfigurationMenu() : base("Console Configuration")
     {
@@ -1151,33 +1092,7 @@ internal sealed class NshlibConsoleConfigurationMenu : Menu
             .Default(true)
             .Help("If NSH_CONSOLE is set to 'y', then a character driver\nconsole front-end is selected (/dev/console).\n\nNormally, the serial console device is a UART and RS-232\ninterface.  However, if USBDEV is defined, then a USB\nserial device may, instead, be used if the one of\nthe following are defined:\n\nPL2303 and PL2303_CONSOLE - Set up the Prolifics PL2303\nemulation as a console device at /dev/console.\n\nCDCACM and CDCACM_CONSOLE - Set up the CDC/ACM serial\ndevice as a console device at dev/console.\n\nNSH_USBCONSOLE and NSH_USBCONDEV - Sets up some other USB\nserial device as the NSH console (not necessarily dev/console).");
 
-        if (Symbols.Boardctl.Value && NshConsole.Value && Symbols.Usbdev.Value && (Symbols.Cdcacm.Value || Symbols.Pl2303.Value))
-        {
-            NshUsbconsole = this.Config<bool>("NSH_USBCONSOLE")
-                .Prompt("Use a USB serial console")
-                .Default(false)
-                .Help("If defined, then the an arbitrary USB serial device may be used\nto as the NSH console.  In this case, NSH_USBCONDEV must be defined\nto indicate which USB serial device to use as the console.");
-            if (Symbols.NshUsbconsole.Value)
-            {
-                Symbols.BoardctlUsbdevctrl.Value = true;
-            }
-        }
-
-        if (NshUsbconsole.Value)
-        {
-            NshUsbcondev = this.Config<string>("NSH_USBCONDEV")
-                .Prompt("USB serial console device")
-                .Default("/dev/ttyACM0", when: static () => Symbols.Cdcacm.Value)
-                .Default("/dev/ttyUSB0", when: static () => !Symbols.Cdcacm.Value)
-                .Help("If NSH_USBCONSOLE is set to 'y', then NSH_USBCONDEV must\nalso be set to select the USB device used to support the\nNSH console.  This should be set to the quoted name of a\nread-/write-able USB driver.  Default: \"/dev/ttyACM0\".");
-
-            UsbdevMinor = this.Config<int>("USBDEV_MINOR")
-                .Prompt("USB serial console device minor number")
-                .Default(0)
-                .Help("If there are more than one USB devices, then a USB device\nminor number may also need to be provided. Default: 0");
-        }
-
-        if (NshConsole.Value && !NshUsbconsole.Value && !Symbols.NshTelnet.Value)
+        if (NshConsole.Value && !Symbols.NshTelnet.Value)
         {
             NshAltcondev = this.Config<bool>("NSH_ALTCONDEV")
                 .Prompt("Alternative console device")
@@ -1194,77 +1109,13 @@ internal sealed class NshlibConsoleConfigurationMenu : Menu
 
             NshAltstdout = this.Config<string>("NSH_ALTSTDOUT")
                 .Prompt("Alternative console \"stdout\" device name")
-                .Default("/dev/console", when: static () => !Symbols.SlcdConsole.Value)
-                .Default("/dev/slcd0", when: static () => Symbols.SlcdConsole.Value)
+                .Default("/dev/console")
                 .Help("If CONFIG_NSH_CONSOLE is set to y, then CONFIG_NSH_ALTCONDEV may\nalso be selected to enable use of an alternate character device\nto support the NSH console. If CONFIG_NSH_ALTCONDEV is selected,\nthen NSH_ALTSTDOUT must be set to select the \"stdout\" device to\nsupport the NSH console.  This should be set to the quoted name\nof a write-able character driver such as:\n\n        NSH_ALTSTDIN=\"/dev/ttyS1\".\n\nThis way the standard output will go to \"/dev/ttyS1\".");
 
             NshAltstderr = this.Config<string>("NSH_ALTSTDERR")
                 .Prompt("Alternative console \"stderr\" device name")
-                .Default("/dev/console", when: static () => !Symbols.SlcdConsole.Value)
-                .Default("/dev/slcd0", when: static () => Symbols.SlcdConsole.Value)
+                .Default("/dev/console")
                 .Help("If CONFIG_NSH_CONSOLE is set to y, then CONFIG_NSH_ALTCONDEV may\nalso be selected to enable use of an alternate character device\nto support the NSH console. If CONFIG_NSH_ALTCONDEV is selected,\nthen NSH_ALTSTDERR must be set to select the \"stderr\" device to\nsupport the NSH console.  This should be set to the quoted name\nof a write-able character driver such as:\n\n        NSH_ALTSTDIN=\"/dev/ttyS1\".\n\nThis way the standard error output will go to \"/dev/ttyS1\".");
-        }
-
-        if (NshConsole.Value && Symbols.UsbhostHidkbd.Value && !NshUsbconsole.Value)
-        {
-            NshUsbkbd = this.Config<bool>("NSH_USBKBD")
-                .Prompt("Use USB keyboard input")
-                .Default(false)
-                .Help("Normally NSH uses the same device for stdin, stdout, and stderr.  By\ndefault, that device is /dev/console.  If this option is selected,\nthen NSH will use a USB HID keyboard for stdin.  In this case, the\nkeyboard is connected directly to the target (via a USB host\ninterface) and the data from the keyboard will drive NSH.  NSH\noutput (stdout and stderr) will still go to /dev/console.");
-        }
-
-        if (NshUsbkbd.Value)
-        {
-            NshUsbkbdDevname = this.Config<string>("NSH_USBKBD_DEVNAME")
-                .Prompt("USB keyboard device")
-                .Default("/dev/kbda")
-                .Help("If NSH_USBKBD is set to 'y', then NSH_USBKBD_DEVNAME must also be\nset to select the USB keyboard device used to support the NSH\nconsole input.  This should be set to the quoted name of a read-\nable keyboard driver. Default: \"/dev/kbda\".");
-        }
-    }
-}
-
-internal sealed class NshlibUsbDeviceTraceSupportMenu : Menu
-{
-    public Config<bool> NshUsbdevTrace { get; private set; } = null!;
-    public Config<bool> NshUsbdevTraceinit { get; private set; } = null!;
-    public Config<bool> NshUsbdevTraceclass { get; private set; } = null!;
-    public Config<bool> NshUsbdevTracetransfers { get; private set; } = null!;
-    public Config<bool> NshUsbdevTracecontroller { get; private set; } = null!;
-    public Config<bool> NshUsbdevTraceinterrupts { get; private set; } = null!;
-
-    internal NshlibUsbDeviceTraceSupportMenu() : base("USB Device Trace Support")
-    {
-        NshUsbdevTrace = this.Config<bool>("NSH_USBDEV_TRACE")
-            .Prompt("Enable Builtin USB Trace Support")
-            .Default(false)
-            .Help("Enable builtin USB trace support in NSH.  If selected, buffered USB\ntrace data will be presented each time a command is provided to NSH.\nThe USB trace data will be sent to the console unless CONFIG_DEBUG_FEATURES\nset or unless you are using a USB console.  In those cases, the trace\ndata will go to the SYSLOG device.\n\nIf not enabled, the USB trace support can be provided by external\nlogic such as nuttx/drivers/usbmonitor.");
-
-        if (NshUsbdevTrace.Value)
-        {
-            NshUsbdevTraceinit = this.Config<bool>("NSH_USBDEV_TRACEINIT")
-                .Prompt("Show initialization events")
-                .Default(false)
-                .Help("Show initialization events");
-
-            NshUsbdevTraceclass = this.Config<bool>("NSH_USBDEV_TRACECLASS")
-                .Prompt("Show class driver events")
-                .Default(false)
-                .Help("Show class driver events");
-
-            NshUsbdevTracetransfers = this.Config<bool>("NSH_USBDEV_TRACETRANSFERS")
-                .Prompt("Show data transfer events")
-                .Default(false)
-                .Help("Show data transfer events");
-
-            NshUsbdevTracecontroller = this.Config<bool>("NSH_USBDEV_TRACECONTROLLER")
-                .Prompt("Show controller events")
-                .Default(false)
-                .Help("Show controller events");
-
-            NshUsbdevTraceinterrupts = this.Config<bool>("NSH_USBDEV_TRACEINTERRUPTS")
-                .Prompt("Show interrupt-related events")
-                .Default(false)
-                .Help("Show interrupt-related events");
         }
     }
 }
