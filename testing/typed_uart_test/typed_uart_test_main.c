@@ -185,11 +185,11 @@ static int cmd_info(void)
   stg_res = os_platform_resolve_alias(
       OS_ALIAS_STORAGE->name, OS_ALIAS_STORAGE->optional, OS_FAMILY_MTD, &stg);
 
-  printf("  Aliases      : debug->%s | modbus->%s | storage->%s (code=%" PRIu32 ")\n",
+  printf("  Aliases      : debug->%s | modbus->%s | storage->%s (code=%u)\n",
          (dbg != NULL && dbg->name != NULL) ? dbg->name : "(unbound)",
          (mb != NULL && mb->name != NULL) ? mb->name : "(unbound)",
          (stg != NULL && stg->name != NULL) ? stg->name : "(absent)",
-         stg_res.code);
+         (unsigned int)stg_res.code);
 
   printf("  Devices (%" PRIu32 ") :\n", count);
   for (i = 0u; i < count; i++)
@@ -270,8 +270,8 @@ static int run_abort_check(os_uart uart)
 
   if (ctx.read_res.code != OS_CANCELLED)
     {
-      printf("[FAIL] blocked read returned code=%" PRIu32 " (expected OS_CANCELLED)\n",
-             ctx.read_res.code);
+      printf("[FAIL] blocked read returned code=%u (expected OS_CANCELLED)\n",
+             (unsigned int)ctx.read_res.code);
       return 1;
     }
 
@@ -302,16 +302,16 @@ static int cmd_loopopen(uint32_t iterations)
       os_result res = os_uart_open(aux_alias, &h);
       if (res.code != OS_OK)
         {
-          printf("[FAIL] Iteration %" PRIu32 ": os_uart_open code=%" PRIu32 "\n",
-                 i, res.code);
+          printf("[FAIL] Iteration %" PRIu32 ": os_uart_open code=%u\n",
+                 i, (unsigned int)res.code);
           return 1;
         }
 
       res = os_uart_close(h, OS_DEADLINE_MS(200));
       if (res.code != OS_OK)
         {
-          printf("[FAIL] Iteration %" PRIu32 ": os_uart_close code=%" PRIu32 "\n",
-                 i, res.code);
+          printf("[FAIL] Iteration %" PRIu32 ": os_uart_close code=%u\n",
+                 i, (unsigned int)res.code);
           return 1;
         }
     }
@@ -345,8 +345,8 @@ static int cmd_rxstress(uint32_t baud, uint32_t seconds, uint32_t pause_ms)
   res = os_uart_open(aux_alias, &uart);
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_uart_open(%s) -> code=%" PRIu32 "\n",
-             alias_label, res.code);
+      printf("[FAIL] os_uart_open(%s) -> code=%u\n",
+             alias_label, (unsigned int)res.code);
       return 1;
     }
 
@@ -357,8 +357,8 @@ static int cmd_rxstress(uint32_t baud, uint32_t seconds, uint32_t pause_ms)
   res = os_uart_configure(uart, &line);
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_uart_configure(%" PRIu32 ") -> code=%" PRIu32 "\n",
-             baud, res.code);
+      printf("[FAIL] os_uart_configure(%" PRIu32 ") -> code=%u\n",
+             baud, (unsigned int)res.code);
       (void)os_uart_close(uart, OS_DEADLINE_MS(200));
       return 1;
     }
@@ -413,7 +413,7 @@ static int cmd_rxstress(uint32_t baud, uint32_t seconds, uint32_t pause_ms)
 
   if (pause_ms > 0u && did_pause && total_dropped == 0u)
     {
-      printf("[WARN] Pause triggered but sender did not overflow 4096B ring\n");
+      printf("[WARN] Pause triggered but sender did not overflow RX ring\n");
     }
 
   return 0;
@@ -421,6 +421,8 @@ static int cmd_rxstress(uint32_t baud, uint32_t seconds, uint32_t pause_ms)
 
 static int cmd_spiflash(uint64_t sector_offset)
 {
+  const os_device_desc *stg_dev = NULL;
+  char bus_path[64];
   os_mtd mtd = { 0u };
   os_mtd_info info;
   os_spi spi_peer = { 0u };
@@ -435,6 +437,7 @@ static int cmd_spiflash(uint64_t sector_offset)
   uint8_t peer_tx[4] = { 0x5Au, 0xA5u, 0x0Fu, 0xF0u };
   uint8_t peer_rx[4] = { 0u };
   os_result res;
+  int n;
   uint32_t i;
 
   res = os_mtd_open(OS_ALIAS_STORAGE, &mtd);
@@ -447,8 +450,8 @@ static int cmd_spiflash(uint64_t sector_offset)
 
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_mtd_open(OS_ALIAS_STORAGE) -> code=%" PRIu32 "\n",
-             res.code);
+      printf("[FAIL] os_mtd_open(OS_ALIAS_STORAGE) -> code=%u\n",
+             (unsigned int)res.code);
       return 1;
     }
 
@@ -456,7 +459,7 @@ static int cmd_spiflash(uint64_t sector_offset)
   res = os_mtd_get_info(mtd, &info);
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_mtd_get_info -> code=%" PRIu32 "\n", res.code);
+      printf("[FAIL] os_mtd_get_info -> code=%u\n", (unsigned int)res.code);
       (void)os_mtd_close(mtd, OS_DEADLINE_MS(200));
       return 1;
     }
@@ -465,7 +468,29 @@ static int cmd_spiflash(uint64_t sector_offset)
          " erase=%" PRIu32 " page=%" PRIu32 "\n",
          info.jedec_id, info.total_bytes, info.erase_size, info.page_size);
 
-  /* Open a concurrent second SPI slave session on /dev/typed/spi4 */
+  /* Resolve parent SPI bus dynamically from the storage alias device */
+  res = os_platform_resolve_alias(
+      OS_ALIAS_STORAGE->name, OS_ALIAS_STORAGE->optional, OS_FAMILY_MTD,
+      &stg_dev);
+  if (res.code != OS_OK || stg_dev == NULL ||
+      stg_dev->parent == NULL || stg_dev->parent->name == NULL ||
+      stg_dev->parent->family != OS_FAMILY_SPI)
+    {
+      printf("[FAIL] Could not resolve parent SPI bus for OS_ALIAS_STORAGE\n");
+      (void)os_mtd_close(mtd, OS_DEADLINE_MS(200));
+      return 1;
+    }
+
+  n = snprintf(bus_path, sizeof(bus_path), "/dev/typed/%s",
+               stg_dev->parent->name);
+  if (n <= 0 || (size_t)n >= sizeof(bus_path))
+    {
+      printf("[FAIL] Parent SPI bus path overflow\n");
+      (void)os_mtd_close(mtd, OS_DEADLINE_MS(200));
+      return 1;
+    }
+
+  /* Open a concurrent second SPI slave session on the parent SPI bus */
   memset(&peer_cfg, 0, sizeof(peer_cfg));
   peer_cfg.cs_id = OS_SPI_CS_NONE;
   peer_cfg.max_hz = 5000000u;
@@ -473,11 +498,11 @@ static int cmd_spiflash(uint64_t sector_offset)
   peer_cfg.bits_per_word = 8u;
   peer_cfg.lsb_first = false;
 
-  res = os_spi_open_path("/dev/typed/spi4", &peer_cfg, &spi_peer);
+  res = os_spi_open_path(bus_path, &peer_cfg, &spi_peer);
   if (res.code != OS_OK)
     {
-      printf("[FAIL] Concurrent 2nd SPI slave open on /dev/typed/spi4 failed: %"
-             PRIu32 "\n", res.code);
+      printf("[FAIL] Concurrent 2nd SPI slave open on %s failed: %u\n",
+             bus_path, (unsigned int)res.code);
       (void)os_mtd_close(mtd, OS_DEADLINE_MS(200));
       return 1;
     }
@@ -496,8 +521,8 @@ static int cmd_spiflash(uint64_t sector_offset)
   res = os_mtd_erase(mtd, sector_offset, info.erase_size, OS_DEADLINE_MS(2000));
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_mtd_erase(0x%" PRIx64 ") -> code=%" PRIu32 "\n",
-             sector_offset, res.code);
+      printf("[FAIL] os_mtd_erase(0x%" PRIx64 ") -> code=%u\n",
+             sector_offset, (unsigned int)res.code);
       (void)os_spi_close(spi_peer, OS_DEADLINE_MS(200));
       (void)os_mtd_close(mtd, OS_DEADLINE_MS(200));
       return 1;
@@ -508,7 +533,7 @@ static int cmd_spiflash(uint64_t sector_offset)
                         OS_DEADLINE_MS(200));
   if (res.code != OS_OK)
     {
-      printf("[FAIL] 2nd SPI slave transfer -> code=%" PRIu32 "\n", res.code);
+      printf("[FAIL] 2nd SPI slave transfer -> code=%u\n", (unsigned int)res.code);
       (void)os_spi_close(spi_peer, OS_DEADLINE_MS(200));
       (void)os_mtd_close(mtd, OS_DEADLINE_MS(200));
       return 1;
@@ -524,8 +549,8 @@ static int cmd_spiflash(uint64_t sector_offset)
 
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_mtd_write (DTCM + Flash) -> code=%" PRIu32 "\n",
-             res.code);
+      printf("[FAIL] os_mtd_write (DTCM + Flash) -> code=%u\n",
+             (unsigned int)res.code);
       (void)os_spi_close(spi_peer, OS_DEADLINE_MS(200));
       (void)os_mtd_close(mtd, OS_DEADLINE_MS(200));
       return 1;
@@ -539,8 +564,8 @@ static int cmd_spiflash(uint64_t sector_offset)
 
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_mtd_read (unaligned WB stack) -> code=%" PRIu32 "\n",
-             res.code);
+      printf("[FAIL] os_mtd_read (unaligned WB stack) -> code=%u\n",
+             (unsigned int)res.code);
       return 1;
     }
 
@@ -612,8 +637,8 @@ static int cmd_selftest(void)
       res = os_uart_open_path(cpath, &dup);
       if (res.code != OS_BUSY)
         {
-          printf("[FAIL] Expected OS_BUSY on active console %s, got %" PRIu32 "\n",
-                 cpath, res.code);
+          printf("[FAIL] Expected OS_BUSY on active console %s, got %u\n",
+                 cpath, (unsigned int)res.code);
           if (res.code == OS_OK)
             {
               (void)os_uart_close(dup, OS_DEADLINE_MS(100));
@@ -634,8 +659,8 @@ static int cmd_selftest(void)
   res = os_uart_open(aux_alias, &uart);
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_uart_open(%s) -> code=%" PRIu32 "\n",
-             aux_label, res.code);
+      printf("[FAIL] os_uart_open(%s) -> code=%u\n",
+             aux_label, (unsigned int)res.code);
       return 1;
     }
 
@@ -654,7 +679,8 @@ static int cmd_selftest(void)
       OS_UART_EV_RX_READY | OS_UART_EV_TX_DONE | OS_UART_EV_ERROR);
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_uart_set_listener -> code=%" PRIu32 "\n", res.code);
+      printf("[FAIL] os_uart_set_listener -> code=%u\n",
+             (unsigned int)res.code);
       (void)nxsem_destroy(&watch.rx_sem);
       (void)os_uart_close(uart, OS_DEADLINE_MS(200));
       return 1;
@@ -667,8 +693,8 @@ static int cmd_selftest(void)
                      OS_DEADLINE_MS(500), &sent);
   if (res.code != OS_OK || sent != sizeof(k_rodata_frame) - 1u)
     {
-      printf("[FAIL] Flash .rodata DMA TX failed: code=%" PRIu32 " sent=%" PRIu32 "\n",
-             res.code, sent);
+      printf("[FAIL] Flash .rodata DMA TX failed: code=%u sent=%" PRIu32 "\n",
+             (unsigned int)res.code, sent);
       goto fail_open;
     }
 
@@ -676,8 +702,8 @@ static int cmd_selftest(void)
   res = os_uart_send(uart, g_dtcm_buf, 32u, OS_DEADLINE_MS(500), &sent);
   if (res.code != OS_OK || sent != 32u)
     {
-      printf("[FAIL] DTCM (0x%08" PRIxPTR ") Bounce DMA TX failed: code=%" PRIu32 "\n",
-             (uintptr_t)g_dtcm_buf, res.code);
+      printf("[FAIL] DTCM (0x%08" PRIxPTR ") Bounce DMA TX failed: code=%u\n",
+             (uintptr_t)g_dtcm_buf, (unsigned int)res.code);
       goto fail_open;
     }
 
@@ -685,7 +711,8 @@ static int cmd_selftest(void)
   res = os_uart_send(uart, g_aligned_wb_buf, 32u, OS_DEADLINE_MS(500), &sent);
   if (res.code != OS_OK || sent != 32u)
     {
-      printf("[FAIL] Aligned WB SRAM DMA TX failed: code=%" PRIu32 "\n", res.code);
+      printf("[FAIL] Aligned WB SRAM DMA TX failed: code=%u\n",
+             (unsigned int)res.code);
       goto fail_open;
     }
 
@@ -699,8 +726,8 @@ static int cmd_selftest(void)
                      OS_DEADLINE_MS(500), &sent);
   if (res.code != OS_OK || sent != 48u)
     {
-      printf("[FAIL] Unaligned stack WB DMA TX failed: code=%" PRIu32 "\n",
-             res.code);
+      printf("[FAIL] Unaligned stack WB DMA TX failed: code=%u\n",
+             (unsigned int)res.code);
       goto fail_open;
     }
 
@@ -723,21 +750,45 @@ static int cmd_selftest(void)
          PRIxPTR "), Aligned WB, and Unaligned Stack!\n",
          (uintptr_t)k_rodata_frame, (uintptr_t)g_dtcm_buf);
 
-  /* 4. Non-blocking OS_DEADLINE_IMMEDIATE check & os_uart_abort check */
-  memset(&rx_info, 0, sizeof(rx_info));
-  res = os_uart_read(uart, g_aligned_wb_buf, 16u,
-                     OS_DEADLINE_IMMEDIATE, &rx_info);
-  if (res.code != OS_OK && res.code != OS_TIMEOUT)
-    {
-      printf("[FAIL] OS_DEADLINE_IMMEDIATE read returned unexpected code=%"
-             PRIu32 "\n", res.code);
-      goto fail_open;
-    }
+  /* 4. Single internal kernel RX ring active immediately on open:
+   *    verify immediate read into DTCM, aligned WB SRAM, and unaligned stack
+   *    buffer with canary guards, plus os_uart_abort wakeup!
+   */
+  {
+    memset(&rx_info, 0, sizeof(rx_info));
+    res = os_uart_read(uart, g_dtcm_buf, 16u,
+                       OS_DEADLINE_IMMEDIATE, &rx_info);
+    if (res.code != OS_OK && res.code != OS_TIMEOUT)
+      {
+        printf("[FAIL] Immediate DTCM read returned unexpected code=%u\n",
+               (unsigned int)res.code);
+        goto fail_open;
+      }
 
-  if (run_abort_check(uart) != 0)
-    {
-      goto fail_open;
-    }
+    memset(&rx_info, 0, sizeof(rx_info));
+    res = os_uart_read(uart, wb_stack.unaligned_tx, 16u,
+                       OS_DEADLINE_IMMEDIATE, &rx_info);
+    if (res.code != OS_OK && res.code != OS_TIMEOUT)
+      {
+        printf("[FAIL] Immediate unaligned stack read returned unexpected code=%u\n",
+               (unsigned int)res.code);
+        goto fail_open;
+      }
+
+    for (i = 0u; i < sizeof(wb_stack.pad); i++)
+      {
+        if (wb_stack.pad[i] != 0x5Au)
+          {
+            printf("[FAIL] Stack canary corrupted during os_uart_read!\n");
+            goto fail_open;
+          }
+      }
+
+    if (run_abort_check(uart) != 0)
+      {
+        goto fail_open;
+      }
+  }
 
   memset(&st, 0, sizeof(st));
   if (os_uart_get_state(uart, &st).code != OS_OK ||
@@ -780,8 +831,9 @@ static int cmd_selftest(void)
     }
   else
     {
-      printf("[INFO] OS_ALIAS_STORAGE declared in DTB but device not ready (code=%"
-             PRIu32 "; connect W25Qxx to Header H1 SPI4)\n", res.code);
+      printf("[INFO] OS_ALIAS_STORAGE declared in DTB but device not ready (code=%u"
+             "; connect W25Qxx to Header H1 SPI4)\n",
+             (unsigned int)res.code);
     }
 
   printf("=== ALL SELF-TESTS PASSED ON BOARD '%s' ===\n",
