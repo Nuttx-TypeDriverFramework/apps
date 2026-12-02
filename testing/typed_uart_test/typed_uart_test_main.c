@@ -82,6 +82,8 @@ static const char *family_label(os_family_kind family)
         return "I2C";
       case OS_FAMILY_MTD:
         return "MTD";
+      case OS_FAMILY_BLOCK:
+        return "BLOCK";
       default:
         return "OTHER";
     }

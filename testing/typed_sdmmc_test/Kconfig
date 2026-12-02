@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_SDMMC_TEST
+	bool "Typed SDMMC & block device verification test"
+	default n
+	---help---
+		Build the NSH command-line board verification, unaligned DMA/bounce
+		canary check, and multi-threaded VFS FAT32 test utility for
+		OS_FAMILY_BLOCK and OS_SDMMC.
+
+if TESTING_TYPED_SDMMC_TEST
+
+config TESTING_TYPED_SDMMC_TEST_PROGNAME
+	string "Program name"
+	default "typed_sdmmc_test"
+
+config TESTING_TYPED_SDMMC_TEST_PRIORITY
+	int "Typed SDMMC test task priority"
+	default 100
+
+config TESTING_TYPED_SDMMC_TEST_STACKSIZE
+	int "Typed SDMMC test stack size"
+	default 8192
+
+endif # TESTING_TYPED_SDMMC_TEST
+endif # TYPED_DRIVER_FRAMEWORK
