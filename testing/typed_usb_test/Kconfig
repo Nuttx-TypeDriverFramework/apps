@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_USB_TEST
+	bool "Typed USB device & composite function verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_USB_DEV,
+		OS_FAMILY_USB_SERIAL (CDC-ACM), OS_FAMILY_USB_BULK (Vendor Bulk),
+		OS_FAMILY_USB_MSC (Card Reader), and OS_FAMILY_USB_NET (CDC-NCM).
+
+if TESTING_TYPED_USB_TEST
+
+config TESTING_TYPED_USB_TEST_PROGNAME
+	string "Program name"
+	default "typed_usb_test"
+
+config TESTING_TYPED_USB_TEST_PRIORITY
+	int "Typed USB test task priority"
+	default 100
+
+config TESTING_TYPED_USB_TEST_STACKSIZE
+	int "Typed USB test stack size"
+	default 6144
+
+endif # TESTING_TYPED_USB_TEST
+endif # TYPED_DRIVER_FRAMEWORK
