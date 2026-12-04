@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_SDRAM_TEST
+	bool "Typed FMC SDRAM heap, bandwidth, and DMA coherency test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for external FMC SDRAM:
+		heap region inspection, full-range address/bit/unaligned/bandwidth
+		memtest, and SDRAM <-> peripheral DMA cache-coherency verification.
+
+if TESTING_TYPED_SDRAM_TEST
+
+config TESTING_TYPED_SDRAM_TEST_PROGNAME
+	string "Program name"
+	default "typed_sdram_test"
+
+config TESTING_TYPED_SDRAM_TEST_PRIORITY
+	int "Typed SDRAM test task priority"
+	default 100
+
+config TESTING_TYPED_SDRAM_TEST_STACKSIZE
+	int "Typed SDRAM test stack size"
+	default 4096
+
+endif # TESTING_TYPED_SDRAM_TEST
+endif # TYPED_DRIVER_FRAMEWORK
