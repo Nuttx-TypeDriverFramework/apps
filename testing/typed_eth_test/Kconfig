@@ -1,0 +1,32 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_ETH_TEST
+	bool "Typed Ethernet (OS_FAMILY_ETH) verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_ETH:
+		interface info/state and D2_SRAM heap inspection, MDIO PHY register
+		readout (BMCR/BMSR/PHYID1/PHYID2/PHYSTS), and os_eth_listener link
+		hotplug watcher.
+
+if TESTING_TYPED_ETH_TEST
+
+config TESTING_TYPED_ETH_TEST_PROGNAME
+	string "Program name"
+	default "typed_eth_test"
+
+config TESTING_TYPED_ETH_TEST_PRIORITY
+	int "Typed ETH test task priority"
+	default 100
+
+config TESTING_TYPED_ETH_TEST_STACKSIZE
+	int "Typed ETH test stack size"
+	default 4096
+
+endif # TESTING_TYPED_ETH_TEST
+endif # TYPED_DRIVER_FRAMEWORK

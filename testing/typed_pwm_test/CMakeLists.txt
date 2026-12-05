@@ -1,0 +1,15 @@
+if(CONFIG_TESTING_TYPED_PWM_TEST)
+  nuttx_add_application(
+    NAME
+    ${CONFIG_TESTING_TYPED_PWM_TEST_PROGNAME}
+    SRCS
+    typed_pwm_test_main.c
+    STACKSIZE
+    ${CONFIG_TESTING_TYPED_PWM_TEST_STACKSIZE}
+    PRIORITY
+    ${CONFIG_TESTING_TYPED_PWM_TEST_PRIORITY}
+    COMPILE_FLAGS
+    -Wall
+    -Wextra
+    -Werror)
+endif()

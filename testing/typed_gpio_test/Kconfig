@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_GPIO_TEST
+	bool "Typed GPIO board LED, button, and loopback test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_GPIO:
+		alias/info/state inspection, LED chase/toggle, button EXTI debounce wait,
+		and PE6 <-> PE11 loopback listener/wait_edge regression.
+
+if TESTING_TYPED_GPIO_TEST
+
+config TESTING_TYPED_GPIO_TEST_PROGNAME
+	string "Program name"
+	default "typed_gpio_test"
+
+config TESTING_TYPED_GPIO_TEST_PRIORITY
+	int "Typed GPIO test task priority"
+	default 100
+
+config TESTING_TYPED_GPIO_TEST_STACKSIZE
+	int "Typed GPIO test stack size"
+	default 4096
+
+endif # TESTING_TYPED_GPIO_TEST
+endif # TYPED_DRIVER_FRAMEWORK

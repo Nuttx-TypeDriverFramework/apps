@@ -967,8 +967,8 @@ static int cmd_msc_status(void)
          am.remove_count,
          am.mount_ok_count,
          am.mount_fail_count,
-         am.dev_path != NULL ? am.dev_path : "",
-         am.mount_point != NULL ? am.mount_point : "");
+         am.dev_path[0] != '\0' ? am.dev_path : "",
+         am.mount_point[0] != '\0' ? am.mount_point : "");
 
   if (g_msc_auto.running && g_msc_auto.msc.v != 0u)
     {

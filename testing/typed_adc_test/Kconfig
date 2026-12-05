@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_ADC_TEST
+	bool "Typed ADC and ADC stream verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_ADC and
+		OS_FAMILY_ADC_STREAM: alias/info inspection, internal VREFINT/TempSensor/VBAT
+		diagnostics, single/group read, and continuous DMA stream capture.
+
+if TESTING_TYPED_ADC_TEST
+
+config TESTING_TYPED_ADC_TEST_PROGNAME
+	string "Program name"
+	default "typed_adc_test"
+
+config TESTING_TYPED_ADC_TEST_PRIORITY
+	int "Typed ADC test task priority"
+	default 100
+
+config TESTING_TYPED_ADC_TEST_STACKSIZE
+	int "Typed ADC test stack size"
+	default 4096
+
+endif # TESTING_TYPED_ADC_TEST
+endif # TYPED_DRIVER_FRAMEWORK

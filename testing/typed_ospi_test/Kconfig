@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_OSPI_TEST
+	bool "Typed OCTOSPI1 NOR Flash & XIP test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for external OCTOSPI1
+		Quad-SPI NOR Flash (info, 4-Byte erase/write/read verification, and
+		memory-mapped XIP arbitration, direct-read integrity, and throughput).
+
+if TESTING_TYPED_OSPI_TEST
+
+config TESTING_TYPED_OSPI_TEST_PROGNAME
+	string "Program name"
+	default "typed_ospi_test"
+
+config TESTING_TYPED_OSPI_TEST_PRIORITY
+	int "Typed OSPI test task priority"
+	default 100
+
+config TESTING_TYPED_OSPI_TEST_STACKSIZE
+	int "Typed OSPI test stack size"
+	default 4096
+
+endif # TESTING_TYPED_OSPI_TEST
+endif # TYPED_DRIVER_FRAMEWORK

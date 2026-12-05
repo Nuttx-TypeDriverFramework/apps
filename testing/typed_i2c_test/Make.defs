@@ -1,0 +1,9 @@
+############################################################################
+# apps/testing/typed_i2c_test/Make.defs
+#
+# SPDX-License-Identifier: Apache-2.0
+############################################################################
+
+ifneq ($(CONFIG_TESTING_TYPED_I2C_TEST),)
+CONFIGURED_APPS += $(APPDIR)/testing/typed_i2c_test
+endif

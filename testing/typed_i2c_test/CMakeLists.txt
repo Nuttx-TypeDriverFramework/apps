@@ -1,0 +1,15 @@
+if(CONFIG_TESTING_TYPED_I2C_TEST)
+  nuttx_add_application(
+    NAME
+    ${CONFIG_TESTING_TYPED_I2C_TEST_PROGNAME}
+    SRCS
+    typed_i2c_test_main.c
+    STACKSIZE
+    ${CONFIG_TESTING_TYPED_I2C_TEST_STACKSIZE}
+    PRIORITY
+    ${CONFIG_TESTING_TYPED_I2C_TEST_PRIORITY}
+    COMPILE_FLAGS
+    -Wall
+    -Wextra
+    -Werror)
+endif()

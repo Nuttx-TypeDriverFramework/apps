@@ -2144,9 +2144,9 @@ static int cmd_automount(const char *action, const char *mount_dir)
       printf("=== Typed Block Automount Status ===\n");
       printf("  State   : %s\n", g_am_info_scratch.running ? "RUNNING" : "STOPPED");
       printf("  Device  : %s -> %s\n",
-             g_am_info_scratch.dev_path != NULL && g_am_info_scratch.dev_path[0] != '\0'
+             g_am_info_scratch.dev_path[0] != '\0'
                ? g_am_info_scratch.dev_path : "<none>",
-             g_am_info_scratch.mount_point != NULL && g_am_info_scratch.mount_point[0] != '\0'
+             g_am_info_scratch.mount_point[0] != '\0'
                ? g_am_info_scratch.mount_point : "<none>");
       printf("  Media   : present=%s, mounted=%s\n",
              g_am_info_scratch.present ? "YES" : "NO",

@@ -1,0 +1,30 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_PWM_TEST
+	bool "Typed PWM verification and duty/frequency sweep test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_PWM:
+		alias/info/state inspection, duty/frequency run, automated sweep, and clamped stop.
+
+if TESTING_TYPED_PWM_TEST
+
+config TESTING_TYPED_PWM_TEST_PROGNAME
+	string "Program name"
+	default "typed_pwm_test"
+
+config TESTING_TYPED_PWM_TEST_PRIORITY
+	int "Typed PWM test task priority"
+	default 100
+
+config TESTING_TYPED_PWM_TEST_STACKSIZE
+	int "Typed PWM test stack size"
+	default 4096
+
+endif # TESTING_TYPED_PWM_TEST
+endif # TYPED_DRIVER_FRAMEWORK
