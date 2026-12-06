@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config SYSTEM_LSDEV
+	bool "'lsdev' typed device inspector"
+	default n
+	---help---
+		Enable the NSH 'lsdev' command for inspecting runtime /dev/typed
+		devices, topology tree, aliases, POSIX bridges, boot metadata,
+		and memory windows.
+
+if SYSTEM_LSDEV
+
+config SYSTEM_LSDEV_PROGNAME
+	string "Program name"
+	default "lsdev"
+
+config SYSTEM_LSDEV_PRIORITY
+	int "lsdev task priority"
+	default 100
+
+config SYSTEM_LSDEV_STACKSIZE
+	int "lsdev stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+endif # SYSTEM_LSDEV
+endif # TYPED_DRIVER_FRAMEWORK

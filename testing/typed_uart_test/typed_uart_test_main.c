@@ -4,7 +4,6 @@
  */
 #include <nuttx/config.h>
 #include <generated/typed/devices.h>
-#include <generated/typed/firmware_fingerprint.h>
 #include <nuttx/clock.h>
 #include <nuttx/semaphore.h>
 #include <nuttx/typed/dma.h>
@@ -56,46 +55,6 @@ typedef struct blocked_reader_ctx
   uint64_t wake_latency_us;
   volatile uint64_t abort_t0_ns;
 } blocked_reader_ctx;
-
-static const char *state_label(uint8_t state)
-{
-  switch (state)
-    {
-      case OS_DEVICE_STATE_UNPROBED:
-        return "UNPROBED";
-      case OS_DEVICE_STATE_READY:
-        return "READY";
-      case OS_DEVICE_STATE_FAILED:
-        return "FAILED";
-      default:
-        return "UNKNOWN";
-    }
-}
-
-static const char *family_label(os_family_kind family)
-{
-  switch (family)
-    {
-      case OS_FAMILY_NONE:
-        return "NONE";
-      case OS_FAMILY_UART:
-        return "UART";
-      case OS_FAMILY_SPI:
-        return "SPI";
-      case OS_FAMILY_I2C:
-        return "I2C";
-      case OS_FAMILY_MTD:
-        return "MTD";
-      case OS_FAMILY_BLOCK:
-        return "BLOCK";
-      case OS_FAMILY_DISPLAY:
-        return "DISPLAY";
-      case OS_FAMILY_GFX2D:
-        return "GFX2D";
-      default:
-        return "OTHER";
-    }
-}
 
 /* §6.5 U9: Non-blocking ISR-safe listener using OS_CONTAINER_OF */
 static void on_test_uart_event(os_uart_listener *self, uint32_t events)
@@ -174,76 +133,6 @@ static const os_uart_alias *select_aux_uart_alias(const char **out_alias_label,
 #endif
 
   return NULL;
-}
-
-static int cmd_info(void)
-{
-  const os_device_desc *con = os_platform_chosen_console();
-  const os_device_desc *dbg = NULL;
-  const os_device_desc *mb  = NULL;
-  const os_device_desc *stg = NULL;
-  os_result stg_res;
-  uint32_t flags = os_platform_get_boot_flags();
-  uint32_t count = os_platform_device_count();
-  uint32_t i;
-
-  printf("=== Typed Platform Runtime (/dev/typed) ===\n");
-  printf("  Board        : %s\n", os_platform_board_name());
-  printf("  System Clock : %" PRIu64 " Hz\n", os_platform_system_clock_hz());
-  printf("  DTB Source   : %s%s (flags=0x%08" PRIx32 ")\n",
-         (flags & OS_BOOT_FLAG_FALLBACK_DTB) != 0u ?
-           "FALLBACK_EMBEDDED_DEFAULT_DTB" : "EXTERNAL_FLASH_DTB",
-         (flags & OS_BOOT_FLAG_FINGERPRINT_MISMATCH) != 0u ?
-           " [OS_BOOT_FLAG_FINGERPRINT_MISMATCH]" : "",
-         flags);
-  printf("  Fingerprint  : %s\n", OS_FIRMWARE_FINGERPRINT_HEX);
-  printf("  Console      : %s\n",
-         (con != NULL && con->name != NULL) ? con->name : "(none)");
-
-#ifdef OS_ALIAS_DEBUG
-  (void)os_platform_resolve_alias(
-      OS_ALIAS_DEBUG->name, OS_ALIAS_DEBUG->optional, OS_FAMILY_UART, &dbg);
-#endif
-#ifdef OS_ALIAS_MODBUS
-  (void)os_platform_resolve_alias(
-      OS_ALIAS_MODBUS->name, OS_ALIAS_MODBUS->optional, OS_FAMILY_UART, &mb);
-#endif
-#ifdef OS_ALIAS_STORAGE
-  stg_res = os_platform_resolve_alias(
-      OS_ALIAS_STORAGE->name, OS_ALIAS_STORAGE->optional, OS_FAMILY_MTD, &stg);
-#else
-  memset(&stg_res, 0, sizeof(stg_res));
-  stg_res.code = OS_NOT_FOUND;
-#endif
-
-  printf("  Aliases      : debug->%s | modbus->%s | storage->%s (code=%u)\n",
-         (dbg != NULL && dbg->name != NULL) ? dbg->name : "(unbound)",
-         (mb != NULL && mb->name != NULL) ? mb->name : "(unbound)",
-         (stg != NULL && stg->name != NULL) ? stg->name : "(absent)",
-         (unsigned int)stg_res.code);
-
-  printf("  Devices (%" PRIu32 ") :\n", count);
-  for (i = 0u; i < count; i++)
-    {
-      const os_device_desc *d = os_platform_device_at(i);
-      if (d == NULL)
-        {
-          continue;
-        }
-
-      printf("    [%" PRIu32 "] /dev/typed/%s  family=%s  stage=%" PRIu32
-             "  state=%s  driver=%s%s\n",
-             i,
-             d->name != NULL ? d->name : "?",
-             family_label(d->family),
-             (uint32_t)d->init_level,
-             state_label(d->state),
-             (d->driver != NULL && d->driver->name != NULL) ?
-               d->driver->name : "-",
-             d == con ? " [CONSOLE]" : "");
-    }
-
-  return count > 0u ? 0 : 1;
 }
 
 static pthread_addr_t reader_abort_entry(pthread_addr_t arg)
@@ -663,10 +552,14 @@ static int cmd_selftest(void)
   os_result res;
   uint32_t i;
 
-  if (cmd_info() != 0)
+  if (os_platform_device_count() == 0u)
     {
+      printf("[FAIL] No typed devices booted (run 'lsdev info' to inspect)\n");
       return 1;
     }
+
+  printf("=== Typed UART Self-Test (board='%s', devices=%" PRIu32 ") ===\n",
+         os_platform_board_name(), os_platform_device_count());
 
   /* 1. Active console exclusive session guard (U1) */
   if (con != NULL && con->name != NULL)
@@ -895,11 +788,6 @@ int main(int argc, FAR char *argv[])
       return cmd_selftest();
     }
 
-  if (strcmp(argv[1], "info") == 0)
-    {
-      return cmd_info();
-    }
-
   if (strcmp(argv[1], "loopopen") == 0)
     {
       uint32_t n = argc >= 3 ? (uint32_t)strtoul(argv[2], NULL, 0) : 10000u;
@@ -920,7 +808,7 @@ int main(int argc, FAR char *argv[])
       return cmd_spiflash(off);
     }
 
-  printf("Usage: %s [selftest | info | loopopen [N] | rxstress [baud] [sec] [pause_ms] | spiflash [offset]]\n",
+  printf("Usage: %s [selftest | loopopen [N] | rxstress [baud] [sec] [pause_ms] | spiflash [offset]]\n",
          argv[0]);
   return 1;
 }
