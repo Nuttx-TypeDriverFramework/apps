@@ -180,7 +180,7 @@ static int cmd_info(const char *target)
              label, (unsigned)rc.code, (unsigned)rc.detail);
     }
 
-  (void)os_eth_close(h);
+  (void)os_eth_close(h, OS_DEADLINE_MS(500));
   print_dma_heaps();
   return rc.code == OS_OK ? 0 : 1;
 }
@@ -212,12 +212,12 @@ static int cmd_phy(int argc, char *argv[])
       if (reg_ul > 31UL)
         {
           printf("[FAIL] register index %lu out of range (0..31)\n", reg_ul);
-          (void)os_eth_close(h);
+          (void)os_eth_close(h, OS_DEADLINE_MS(500));
           return 1;
         }
 
       rc = os_eth_phy_read(h, (uint8_t)reg_ul, &val);
-      (void)os_eth_close(h);
+      (void)os_eth_close(h, OS_DEADLINE_MS(500));
       if (rc.code != OS_OK)
         {
           printf("[FAIL] reg 0x%02lX read failed (code=%u detail=%u)\n",
@@ -298,7 +298,7 @@ static int cmd_phy(int argc, char *argv[])
                fd != 0u ? "FULL" : "HALF");
       }
 
-    (void)os_eth_close(h);
+    (void)os_eth_close(h, OS_DEADLINE_MS(500));
     return failures == 0 ? 0 : 1;
   }
 }
@@ -347,7 +347,7 @@ static int cmd_watch(int argc, char *argv[])
       printf("typed_eth_test watch: set_listener failed (code=%u detail=%u)\n",
              (unsigned)rc.code, (unsigned)rc.detail);
       (void)sem_destroy(&g_watch_ctx.sem);
-      (void)os_eth_close(h);
+      (void)os_eth_close(h, OS_DEADLINE_MS(500));
       return 1;
     }
 
@@ -398,7 +398,7 @@ static int cmd_watch(int argc, char *argv[])
 
   (void)os_eth_set_listener(h, NULL, 0u);
   (void)sem_destroy(&g_watch_ctx.sem);
-  (void)os_eth_close(h);
+  (void)os_eth_close(h, OS_DEADLINE_MS(500));
   printf("Watch finished (total events=%" PRIu32 ").\n",
          __atomic_load_n(&g_watch_ctx.event_count, __ATOMIC_RELAXED));
   return 0;

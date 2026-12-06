@@ -253,17 +253,23 @@ static void ensure_sdram_heap(void)
     }
 }
 
-static void release_owned_sdram_heap(void)
+static os_result release_owned_sdram_heap(void)
 {
+  os_result res;
+
   if (!g_sdram_heap_owned)
     {
-      return;
+      return OS_RESULT_OK;
     }
 
-  if (os_dma_unregister_heap(DISPLAY_TEST_SDRAM_HEAP).code == OS_OK)
+  res = os_dma_unregister_heap(DISPLAY_TEST_SDRAM_HEAP);
+  if (res.code == OS_OK || res.code == OS_NOT_FOUND)
     {
       g_sdram_heap_owned = false;
+      return OS_RESULT_OK;
     }
+
+  return res;
 }
 
 static os_result ensure_display_open(void)
@@ -276,22 +282,76 @@ static os_result ensure_display_open(void)
   return os_display_open(OS_ALIAS_DISPLAY, &g_disp);
 }
 
-static void release_bars_fb(void)
+static os_result release_bars_fb(void)
 {
-  if (g_bars_fb_valid && g_disp.v != 0u)
+  os_result res = OS_RESULT_OK;
+
+  if (g_bars_fb_valid)
     {
-      (void)os_display_set_power(g_disp, OS_DISPLAY_POWER_OFF,
-                                 OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
-      (void)os_display_fb_free(g_disp, &g_bars_fb);
-      memset(&g_bars_fb, 0, sizeof(g_bars_fb));
-      g_bars_fb_valid = false;
+      if (g_bars_fb._cpu_mapped)
+        {
+          (void)os_display_fb_unmap_cpu(&g_bars_fb);
+        }
+
+      if (g_disp.v != 0u)
+        {
+          (void)os_display_set_power(g_disp, OS_DISPLAY_POWER_OFF,
+                                     OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
+          res = os_display_fb_free(g_disp, &g_bars_fb);
+          if (res.code == OS_OK)
+            {
+              memset(&g_bars_fb, 0, sizeof(g_bars_fb));
+              g_bars_fb_valid = false;
+            }
+          else if (res.code == OS_NOT_FOUND)
+            {
+              if ((g_bars_fb.flags & OS_DISPLAY_FB_EXTERNAL) == 0u &&
+                  g_bars_fb._cpu_addr != NULL)
+                {
+                  res = os_dma_free(g_bars_fb._cpu_addr);
+                }
+              else
+                {
+                  res = OS_RESULT_OK;
+                }
+
+              if (res.code == OS_OK)
+                {
+                  memset(&g_bars_fb, 0, sizeof(g_bars_fb));
+                  g_bars_fb_valid = false;
+                }
+            }
+        }
+      else
+        {
+          if ((g_bars_fb.flags & OS_DISPLAY_FB_EXTERNAL) == 0u &&
+              g_bars_fb._cpu_addr != NULL)
+            {
+              res = os_dma_free(g_bars_fb._cpu_addr);
+            }
+
+          if (res.code == OS_OK)
+            {
+              memset(&g_bars_fb, 0, sizeof(g_bars_fb));
+              g_bars_fb_valid = false;
+            }
+        }
     }
 
-  if (g_bars_ext_buf != NULL)
+  if (g_bars_ext_buf != NULL && !g_bars_fb_valid)
     {
-      (void)os_dma_free(g_bars_ext_buf);
-      g_bars_ext_buf = NULL;
+      os_result ext_res = os_dma_free(g_bars_ext_buf);
+      if (ext_res.code == OS_OK)
+        {
+          g_bars_ext_buf = NULL;
+        }
+      else if (res.code == OS_OK)
+        {
+          res = ext_res;
+        }
     }
+
+  return res;
 }
 
 static void write_pixel(uint8_t *row,
@@ -541,11 +601,18 @@ static int cmd_bars(bool padded)
   if (res.code != OS_OK)
     {
       printf("[FAIL] os_display_open failed (code=%u)\n", (unsigned int)res.code);
+      (void)release_owned_sdram_heap();
       return 1;
     }
 
   /* Release any previous bars buffer and drop to OFF so format/stride latches cleanly */
-  release_bars_fb();
+  res = release_bars_fb();
+  if (res.code != OS_OK)
+    {
+      printf("[FAIL] Failed to release previous bars framebuffer (code=%u)\n",
+             (unsigned int)res.code);
+      return 1;
+    }
   (void)os_display_set_power(g_disp, OS_DISPLAY_POWER_OFF,
                              OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
 
@@ -554,7 +621,7 @@ static int cmd_bars(bool padded)
   if (res.code != OS_OK)
     {
       printf("[FAIL] os_display_get_info failed (code=%u)\n", (unsigned int)res.code);
-      return 1;
+      goto fail;
     }
 
   if (!padded)
@@ -563,7 +630,7 @@ static int cmd_bars(bool padded)
       if (res.code != OS_OK)
         {
           printf("[FAIL] os_display_fb_alloc failed (code=%u)\n", (unsigned int)res.code);
-          return 1;
+          goto fail;
         }
     }
   else
@@ -579,7 +646,7 @@ static int cmd_bars(bool padded)
         {
           printf("[FAIL] Unsupported default pixel format (%u)\n",
                  (unsigned int)info.default_format);
-          return 1;
+          goto fail;
         }
 
       res = os_dma_alloc(OS_DMA_MASTER_CPU, OS_DMA_ALLOC_LARGE,
@@ -588,7 +655,7 @@ static int cmd_bars(bool padded)
         {
           printf("[FAIL] os_dma_alloc(padded %" PRIu32 " B) failed (code=%u)\n",
                  total_bytes, (unsigned int)res.code);
-          return 1;
+          goto fail;
         }
 
       spec.width  = info.width;
@@ -603,7 +670,7 @@ static int cmd_bars(bool padded)
                  pad_stride, (unsigned int)res.code);
           (void)os_dma_free(g_bars_ext_buf);
           g_bars_ext_buf = NULL;
-          return 1;
+          goto fail;
         }
     }
 
@@ -613,8 +680,7 @@ static int cmd_bars(bool padded)
   if (res.code != OS_OK || ptr == NULL)
     {
       printf("[FAIL] os_display_fb_map_cpu failed (code=%u)\n", (unsigned int)res.code);
-      release_bars_fb();
-      return 1;
+      goto fail;
     }
 
   draw_smpte_bars(ptr, &g_bars_fb);
@@ -623,8 +689,7 @@ static int cmd_bars(bool padded)
   if (res.code != OS_OK)
     {
       printf("[FAIL] os_display_fb_unmap_cpu failed (code=%u)\n", (unsigned int)res.code);
-      release_bars_fb();
-      return 1;
+      goto fail;
     }
 
   res = os_display_present(g_disp, &g_bars_fb, NULL, 0u,
@@ -633,8 +698,7 @@ static int cmd_bars(bool padded)
   if (res.code != OS_OK)
     {
       printf("[FAIL] os_display_present failed (code=%u)\n", (unsigned int)res.code);
-      release_bars_fb();
-      return 1;
+      goto fail;
     }
 
   res = os_display_set_power(g_disp, OS_DISPLAY_POWER_ON,
@@ -642,8 +706,7 @@ static int cmd_bars(bool padded)
   if (res.code != OS_OK)
     {
       printf("[FAIL] os_display_set_power(ON) failed (code=%u)\n", (unsigned int)res.code);
-      release_bars_fb();
-      return 1;
+      goto fail;
     }
 
   printf("[PASS] SMPTE color bars displayed (%ux%u %s, stride=%" PRIu32 " B%s)\n",
@@ -653,6 +716,20 @@ static int cmd_bars(bool padded)
          g_bars_fb.stride_bytes,
          padded ? ", wrapped +64B custom CFBLR" : ", native");
   return 0;
+
+fail:
+  (void)release_bars_fb();
+  if (g_disp.v != 0u)
+    {
+      os_result close_res = os_display_close(
+          g_disp, OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
+      if (close_res.code == OS_OK || close_res.code == OS_NOT_FOUND)
+        {
+          g_disp = OS_DISPLAY_INVALID;
+        }
+    }
+  (void)release_owned_sdram_heap();
+  return 1;
 }
 
 static int cmd_flip(int argc, char *argv[])
@@ -708,10 +785,16 @@ static int cmd_flip(int argc, char *argv[])
   if (res.code != OS_OK)
     {
       printf("[FAIL] os_display_open failed (code=%u)\n", (unsigned int)res.code);
-      return 1;
+      goto cleanup;
     }
 
-  release_bars_fb();
+  res = release_bars_fb();
+  if (res.code != OS_OK)
+    {
+      printf("[FAIL] Failed to release previous bars framebuffer (code=%u)\n",
+             (unsigned int)res.code);
+      goto cleanup;
+    }
   (void)os_display_set_power(g_disp, OS_DISPLAY_POWER_OFF,
                              OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
 
@@ -879,20 +962,34 @@ static int cmd_flip(int argc, char *argv[])
 cleanup:
   if (g_disp.v != 0u)
     {
+      os_result close_res;
+
       (void)os_display_set_power(g_disp, OS_DISPLAY_POWER_OFF,
                                  OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
       for (i = 0u; i < buf_count; i++)
         {
           if (fb_alloced[i])
             {
+              if (fbs[i]._cpu_mapped)
+                {
+                  (void)os_display_fb_unmap_cpu(&fbs[i]);
+                }
               (void)os_display_fb_free(g_disp, &fbs[i]);
             }
         }
-      (void)os_display_close(g_disp, OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
-      g_disp = OS_DISPLAY_INVALID;
+      (void)release_bars_fb();
+      close_res = os_display_close(g_disp, OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
+      if (close_res.code == OS_OK || close_res.code == OS_NOT_FOUND)
+        {
+          g_disp = OS_DISPLAY_INVALID;
+        }
+    }
+  else
+    {
+      (void)release_bars_fb();
     }
 
-  release_owned_sdram_heap();
+  (void)release_owned_sdram_heap();
   return ret;
 }
 
@@ -942,27 +1039,73 @@ static int cmd_power(os_display_power_state target)
 
   if (target == OS_DISPLAY_POWER_OFF)
     {
-      if (g_disp.v == 0u)
+      os_result pwr_res = OS_RESULT_OK;
+      os_result fb_res;
+      os_result close_res = OS_RESULT_OK;
+      os_result heap_res;
+      bool was_open = (g_disp.v != 0u);
+      bool had_fb = g_bars_fb_valid || (g_bars_ext_buf != NULL);
+      bool had_heap = g_sdram_heap_owned;
+
+      if (was_open)
         {
-          printf("[PASS] Display power is already OFF (session closed)\n");
-          return 0;
+          pwr_res = os_display_set_power(g_disp, OS_DISPLAY_POWER_OFF,
+                                         OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
         }
 
-      res = os_display_set_power(g_disp, OS_DISPLAY_POWER_OFF,
-                                 OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
-      release_bars_fb();
-      (void)os_display_close(g_disp, OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
-      g_disp = OS_DISPLAY_INVALID;
-      release_owned_sdram_heap();
+      fb_res = release_bars_fb();
 
-      if (res.code != OS_OK)
+      if (was_open)
+        {
+          close_res = os_display_close(g_disp,
+                                       OS_DEADLINE_MS(DISPLAY_TEST_DEADLINE_MS));
+          if (close_res.code == OS_OK || close_res.code == OS_NOT_FOUND)
+            {
+              g_disp = OS_DISPLAY_INVALID;
+              if (fb_res.code != OS_OK)
+                {
+                  fb_res = release_bars_fb();
+                }
+            }
+        }
+
+      heap_res = release_owned_sdram_heap();
+
+      if (pwr_res.code != OS_OK)
         {
           printf("[FAIL] os_display_set_power(OFF) failed (code=%u)\n",
-                 (unsigned int)res.code);
+                 (unsigned int)pwr_res.code);
+          return 1;
+        }
+      if (fb_res.code != OS_OK)
+        {
+          printf("[FAIL] Failed to free display framebuffer (code=%u)\n",
+                 (unsigned int)fb_res.code);
+          return 1;
+        }
+      if (close_res.code != OS_OK && close_res.code != OS_NOT_FOUND)
+        {
+          printf("[FAIL] os_display_close failed (code=%u)\n",
+                 (unsigned int)close_res.code);
+          return 1;
+        }
+      if (heap_res.code != OS_OK)
+        {
+          printf("[FAIL] os_dma_unregister_heap(\"%s\") failed (code=%u)\n",
+                 DISPLAY_TEST_SDRAM_HEAP, (unsigned int)heap_res.code);
           return 1;
         }
 
-      printf("[PASS] Display power OFF and session closed\n");
+      if (!was_open && !had_fb && !had_heap)
+        {
+          printf("[PASS] Display power is already OFF (session closed)\n");
+        }
+      else
+        {
+          printf("[PASS] Display power OFF and session closed%s%s\n",
+                 had_fb ? " (fb freed)" : "",
+                 had_heap ? " (sdram_heap unregistered)" : "");
+        }
       return 0;
     }
 

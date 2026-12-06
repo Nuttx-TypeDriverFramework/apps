@@ -153,7 +153,7 @@ static int cmd_info(void)
 
       if (temp_open)
         {
-          (void)os_pwm_close(h);
+          (void)os_pwm_close(h, OS_DEADLINE_MS(500));
         }
     }
 
@@ -219,7 +219,7 @@ static int cmd_run(const char *alias_name,
              slot->label, (unsigned)res.code);
       if (opened_here)
         {
-          (void)os_pwm_close(slot->handle);
+          (void)os_pwm_close(slot->handle, OS_DEADLINE_MS(500));
           slot->handle = OS_PWM_INVALID;
         }
       return 1;
@@ -232,7 +232,7 @@ static int cmd_run(const char *alias_name,
              slot->label, (unsigned)res.code);
       if (opened_here)
         {
-          (void)os_pwm_close(slot->handle);
+          (void)os_pwm_close(slot->handle, OS_DEADLINE_MS(500));
           slot->handle = OS_PWM_INVALID;
         }
       return 1;
@@ -277,7 +277,7 @@ static int cmd_sweep(const char *alias_name)
   if (slot->handle.v != 0u)
     {
       (void)os_pwm_stop(slot->handle);
-      (void)os_pwm_close(slot->handle);
+      (void)os_pwm_close(slot->handle, OS_DEADLINE_MS(500));
       slot->handle = OS_PWM_INVALID;
     }
 
@@ -295,7 +295,7 @@ static int cmd_sweep(const char *alias_name)
     {
       printf("[FAIL] get_info %s failed (code=%u)\n",
              slot->label, (unsigned)res.code);
-      (void)os_pwm_close(h);
+      (void)os_pwm_close(h, OS_DEADLINE_MS(500));
       return 1;
     }
 
@@ -304,7 +304,7 @@ static int cmd_sweep(const char *alias_name)
     {
       printf("[FAIL] start %s failed (code=%u)\n",
              slot->label, (unsigned)res.code);
-      (void)os_pwm_close(h);
+      (void)os_pwm_close(h, OS_DEADLINE_MS(500));
       return 1;
     }
 
@@ -373,7 +373,7 @@ static int cmd_sweep(const char *alias_name)
 
 cleanup:
   (void)os_pwm_stop(h);
-  (void)os_pwm_close(h);
+  (void)os_pwm_close(h, OS_DEADLINE_MS(500));
   return rc;
 }
 
@@ -390,7 +390,7 @@ static int stop_one_slot(pwm_named_slot *slot)
                  slot->label, (unsigned)res.code);
           return 1;
         }
-      res = os_pwm_close(slot->handle);
+      res = os_pwm_close(slot->handle, OS_DEADLINE_MS(500));
       slot->handle = OS_PWM_INVALID;
       if (res.code != OS_OK)
         {
@@ -418,7 +418,7 @@ static int stop_one_slot(pwm_named_slot *slot)
     }
 
   (void)os_pwm_stop(h);
-  (void)os_pwm_close(h);
+  (void)os_pwm_close(h, OS_DEADLINE_MS(500));
   printf("[STOP] %s clamped to idle.\n", slot->label);
   return 0;
 }

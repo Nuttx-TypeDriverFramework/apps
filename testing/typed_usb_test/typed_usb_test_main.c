@@ -222,6 +222,7 @@ static int usb_net_bring_up(const char *ip_override,
   char net_path[64];
   os_usb_net net = OS_USB_NET_INVALID;
   os_usb_net_info info;
+  os_usb_net_state state;
   os_result res;
   int ret;
 
@@ -246,9 +247,14 @@ static int usb_net_bring_up(const char *ip_override,
     }
 
   memset(&info, 0, sizeof(info));
+  memset(&state, 0, sizeof(state));
   res = os_usb_net_get_info(net, &info);
-  (void)os_usb_net_close(net);
-  if (res.code != OS_OK || !info.netdev_registered ||
+  if (res.code == OS_OK)
+    {
+      res = os_usb_net_get_state(net, &state);
+    }
+  (void)os_usb_net_close(net, OS_DEADLINE_MS(500u));
+  if (res.code != OS_OK || !state.netdev_registered ||
       info.ifname[0] == '\0')
     {
       if (!silent_if_absent)
@@ -416,13 +422,13 @@ static int cmd_connect(const char *serial_override)
         {
           printf("[usb] set_serial_string failed: code=%u\n",
                  (unsigned int)res.code);
-          (void)os_usb_dev_close(handle);
+          (void)os_usb_dev_close(handle, OS_DEADLINE_MS(500u));
           return 1;
         }
     }
 
   res = os_usb_dev_connect(handle);
-  (void)os_usb_dev_close(handle);
+  (void)os_usb_dev_close(handle, OS_DEADLINE_MS(500u));
   if (res.code != OS_OK)
     {
       printf("[usb] connect failed: code=%u\n", (unsigned int)res.code);
@@ -459,7 +465,7 @@ static int cmd_disconnect(void)
     }
 
   res = os_usb_dev_disconnect(handle);
-  (void)os_usb_dev_close(handle);
+  (void)os_usb_dev_close(handle, OS_DEADLINE_MS(500u));
   if (res.code != OS_OK)
     {
       printf("[usb] disconnect failed: code=%u\n", (unsigned int)res.code);
@@ -617,8 +623,21 @@ static int cmd_bulk_echo(uint32_t timeout_ms)
       total_bytes += tx_len;
     }
 
-  printf("[usb] bulk-echo done: packets=%" PRIu32 " bytes=%" PRIu64 "\n",
-         total_pkts, total_bytes);
+  {
+    os_usb_bulk_state bst;
+    if (os_usb_bulk_get_state(bulk, &bst).code == OS_OK)
+      {
+        printf("[usb] bulk-echo done: packets=%" PRIu32 " echoed=%" PRIu64
+               " B rx=%" PRIu64 " B tx=%" PRIu64 " B cfg=%d mps=%u\n",
+               total_pkts, total_bytes, bst.rx_bytes, bst.tx_bytes,
+               bst.configured ? 1 : 0, (unsigned int)bst.active_mps);
+      }
+    else
+      {
+        printf("[usb] bulk-echo done: packets=%" PRIu32 " bytes=%" PRIu64 "\n",
+               total_pkts, total_bytes);
+      }
+  }
   (void)os_usb_bulk_close(bulk, OS_DEADLINE_MS(500u));
   return 0;
 #else
@@ -1406,7 +1425,7 @@ static int cmd_net(int argc, char *argv[])
   char path[64];
   os_usb_net net = OS_USB_NET_INVALID;
   os_usb_net_info info;
-  os_usb_net_stats stats;
+  os_usb_net_state state;
   os_result res;
 
   if (argc >= 3 && argv[2] != NULL && strcmp(argv[2], "up") == 0)
@@ -1449,13 +1468,13 @@ static int cmd_net(int argc, char *argv[])
     }
 
   memset(&info, 0, sizeof(info));
-  memset(&stats, 0, sizeof(stats));
+  memset(&state, 0, sizeof(state));
   res = os_usb_net_get_info(net, &info);
   if (res.code == OS_OK)
     {
-      res = os_usb_net_get_stats(net, &stats);
+      res = os_usb_net_get_state(net, &state);
     }
-  (void)os_usb_net_close(net);
+  (void)os_usb_net_close(net, OS_DEADLINE_MS(500u));
 
   if (res.code != OS_OK)
     {
@@ -1468,23 +1487,23 @@ static int cmd_net(int argc, char *argv[])
          " ntb_out=%" PRIu32 "\n",
          path,
          info.ifname[0] != '\0' ? info.ifname : "<none>",
-         info.netdev_registered ? 1 : 0,
-         info.configured ? 1 : 0,
-         info.link_up ? 1 : 0,
-         (unsigned int)info.active_mps,
+         state.netdev_registered ? 1 : 0,
+         state.configured ? 1 : 0,
+         state.link_up ? 1 : 0,
+         (unsigned int)state.active_mps,
          (unsigned int)info.mtu,
          info.mac[0], info.mac[1], info.mac[2],
          info.mac[3], info.mac[4], info.mac[5],
-         info.ntb_in_max_bytes,
+         state.active_ntb_in_max,
          info.ntb_out_max_bytes);
   printf("[net] stats: rx=%" PRIu64 " pkts (%" PRIu64 " B, %" PRIu32 " NTB) "
          "tx=%" PRIu64 " pkts (%" PRIu64 " B, %" PRIu32 " NTB) "
          "malformed=%" PRIu32 " rx_drop=%" PRIu32 " tx_drop=%" PRIu32
          " tx_busy=%" PRIu32 " link_chg=%" PRIu32 "\n",
-         stats.rx_frames, stats.rx_bytes, stats.rx_ntb_count,
-         stats.tx_frames, stats.tx_bytes, stats.tx_ntb_count,
-         stats.rx_malformed_ntb, stats.rx_dropped_frames,
-         stats.tx_dropped_frames, stats.tx_busy_count, stats.link_changes);
+         state.rx_frames, state.rx_bytes, state.rx_ntb_count,
+         state.tx_frames, state.tx_bytes, state.tx_ntb_count,
+         state.rx_malformed_ntb, state.rx_dropped_frames,
+         state.tx_dropped_frames, state.tx_busy_count, state.link_changes);
   return 0;
 #else
   (void)argc;
