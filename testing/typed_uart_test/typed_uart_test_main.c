@@ -90,6 +90,8 @@ static const char *family_label(os_family_kind family)
         return "BLOCK";
       case OS_FAMILY_DISPLAY:
         return "DISPLAY";
+      case OS_FAMILY_GFX2D:
+        return "GFX2D";
       default:
         return "OTHER";
     }

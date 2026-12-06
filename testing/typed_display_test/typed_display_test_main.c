@@ -15,6 +15,7 @@
 #include <nuttx/typed/types.h>
 #ifdef CONFIG_OS_DISPLAY
 #  include <nuttx/typed/display.h>
+#  include <nuttx/typed/surface.h>
 #endif
 
 #include <inttypes.h>
@@ -35,32 +36,26 @@
 #define DISPLAY_TEST_PAD_BYTES     64u
 
 static os_display    g_disp = OS_DISPLAY_INVALID;
-static os_display_fb g_bars_fb;
+static os_surface    g_bars_fb;
 static bool          g_bars_fb_valid;
 static uint8_t      *g_bars_ext_buf;
 static bool          g_sdram_heap_owned;
 
-static const char *fmt_label(os_display_pixel_format fmt)
+static const char *fmt_label(os_pixel_format fmt)
 {
   switch (fmt)
     {
-      case OS_DISPLAY_FMT_RGB565:   return "RGB565";
-      case OS_DISPLAY_FMT_RGB888:   return "RGB888";
-      case OS_DISPLAY_FMT_XRGB8888: return "XRGB8888";
-      case OS_DISPLAY_FMT_ARGB8888: return "ARGB8888";
-      default:                      return "UNKNOWN";
-    }
-}
-
-static uint32_t fmt_bpp(os_display_pixel_format fmt)
-{
-  switch (fmt)
-    {
-      case OS_DISPLAY_FMT_RGB565:   return 2u;
-      case OS_DISPLAY_FMT_RGB888:   return 3u;
-      case OS_DISPLAY_FMT_XRGB8888:
-      case OS_DISPLAY_FMT_ARGB8888: return 4u;
-      default:                      return 0u;
+      case OS_PIXEL_FMT_RGB565:   return "RGB565";
+      case OS_PIXEL_FMT_RGB888:   return "RGB888";
+      case OS_PIXEL_FMT_XRGB8888: return "XRGB8888";
+      case OS_PIXEL_FMT_ARGB8888: return "ARGB8888";
+      case OS_PIXEL_FMT_ARGB1555: return "ARGB1555";
+      case OS_PIXEL_FMT_ARGB4444: return "ARGB4444";
+      case OS_PIXEL_FMT_A8:       return "A8";
+      case OS_PIXEL_FMT_BGR888:   return "BGR888";
+      case OS_PIXEL_FMT_XBGR8888: return "XBGR8888";
+      case OS_PIXEL_FMT_ABGR8888: return "ABGR8888";
+      default:                    return "UNKNOWN";
     }
 }
 
@@ -78,18 +73,24 @@ static const char *power_label(os_display_power_state pwr)
 static void print_formats(uint32_t mask)
 {
   bool first = true;
-  const os_display_pixel_format fmts[4] =
+  const os_pixel_format fmts[10] =
   {
-    OS_DISPLAY_FMT_RGB565,
-    OS_DISPLAY_FMT_RGB888,
-    OS_DISPLAY_FMT_XRGB8888,
-    OS_DISPLAY_FMT_ARGB8888
+    OS_PIXEL_FMT_RGB565,
+    OS_PIXEL_FMT_RGB888,
+    OS_PIXEL_FMT_XRGB8888,
+    OS_PIXEL_FMT_ARGB8888,
+    OS_PIXEL_FMT_ARGB1555,
+    OS_PIXEL_FMT_ARGB4444,
+    OS_PIXEL_FMT_A8,
+    OS_PIXEL_FMT_BGR888,
+    OS_PIXEL_FMT_XBGR8888,
+    OS_PIXEL_FMT_ABGR8888
   };
   size_t i;
 
-  for (i = 0u; i < 4u; i++)
+  for (i = 0u; i < (sizeof(fmts) / sizeof(fmts[0])); i++)
     {
-      if ((mask & OS_DISPLAY_FMT_BIT(fmts[i])) != 0u)
+      if ((mask & OS_PIXEL_FMT_BIT(fmts[i])) != 0u)
         {
           printf("%s%s", first ? "" : "|", fmt_label(fmts[i]));
           first = false;
@@ -288,10 +289,7 @@ static os_result release_bars_fb(void)
 
   if (g_bars_fb_valid)
     {
-      if (g_bars_fb._cpu_mapped)
-        {
-          (void)os_display_fb_unmap_cpu(&g_bars_fb);
-        }
+      (void)os_surface_unmap_cpu(&g_bars_fb);
 
       if (g_disp.v != 0u)
         {
@@ -305,14 +303,14 @@ static os_result release_bars_fb(void)
             }
           else if (res.code == OS_NOT_FOUND)
             {
-              if ((g_bars_fb.flags & OS_DISPLAY_FB_EXTERNAL) == 0u &&
-                  g_bars_fb._cpu_addr != NULL)
+              if ((g_bars_fb.flags & OS_SURFACE_EXTERNAL) == 0u &&
+                  g_bars_fb._addr.rw != NULL)
                 {
-                  res = os_dma_free(g_bars_fb._cpu_addr);
+                  res = os_dma_free(g_bars_fb._addr.rw);
                 }
               else
                 {
-                  res = OS_RESULT_OK;
+                  res = os_surface_free(&g_bars_fb);
                 }
 
               if (res.code == OS_OK)
@@ -324,10 +322,14 @@ static os_result release_bars_fb(void)
         }
       else
         {
-          if ((g_bars_fb.flags & OS_DISPLAY_FB_EXTERNAL) == 0u &&
-              g_bars_fb._cpu_addr != NULL)
+          if ((g_bars_fb.flags & OS_SURFACE_EXTERNAL) == 0u &&
+              g_bars_fb._addr.rw != NULL)
             {
-              res = os_dma_free(g_bars_fb._cpu_addr);
+              res = os_dma_free(g_bars_fb._addr.rw);
+            }
+          else
+            {
+              res = os_surface_free(&g_bars_fb);
             }
 
           if (res.code == OS_OK)
@@ -356,14 +358,14 @@ static os_result release_bars_fb(void)
 
 static void write_pixel(uint8_t *row,
                         uint32_t x,
-                        os_display_pixel_format fmt,
+                        os_pixel_format fmt,
                         uint8_t r,
                         uint8_t g,
                         uint8_t b)
 {
   switch (fmt)
     {
-      case OS_DISPLAY_FMT_RGB565:
+      case OS_PIXEL_FMT_RGB565:
         {
           uint16_t px = (uint16_t)((((uint16_t)r & 0xF8u) << 8u) |
                                    (((uint16_t)g & 0xFCu) << 3u) |
@@ -373,20 +375,20 @@ static void write_pixel(uint8_t *row,
         }
         break;
 
-      case OS_DISPLAY_FMT_RGB888:
+      case OS_PIXEL_FMT_RGB888:
         row[(x * 3u) + 0u] = b;
         row[(x * 3u) + 1u] = g;
         row[(x * 3u) + 2u] = r;
         break;
 
-      case OS_DISPLAY_FMT_XRGB8888:
+      case OS_PIXEL_FMT_XRGB8888:
         row[(x * 4u) + 0u] = b;
         row[(x * 4u) + 1u] = g;
         row[(x * 4u) + 2u] = r;
         row[(x * 4u) + 3u] = 0x00u; /* Explicitly 0x00 to exercise BF1=CA/CACR=0xFF */
         break;
 
-      case OS_DISPLAY_FMT_ARGB8888:
+      case OS_PIXEL_FMT_ARGB8888:
         row[(x * 4u) + 0u] = b;
         row[(x * 4u) + 1u] = g;
         row[(x * 4u) + 2u] = r;
@@ -398,7 +400,7 @@ static void write_pixel(uint8_t *row,
     }
 }
 
-static void draw_smpte_bars(uint8_t *buf, const os_display_fb *fb)
+static void draw_smpte_bars(uint8_t *buf, const os_surface *fb)
 {
   /* 8-bar SMPTE palette: White, Yellow, Cyan, Green, Magenta, Red, Blue, Black */
   static const uint8_t k_bars[8][3] =
@@ -443,7 +445,7 @@ static void draw_smpte_bars(uint8_t *buf, const os_display_fb *fb)
 }
 
 static void draw_moving_bar_frame(uint8_t *buf,
-                                  const os_display_fb *fb,
+                                  const os_surface *fb,
                                   uint32_t bar_x,
                                   uint32_t bar_w,
                                   bool has_prev,
@@ -635,12 +637,12 @@ static int cmd_bars(bool padded)
     }
   else
     {
-      uint32_t bpp = fmt_bpp(info.default_format);
+      uint32_t bpp = os_pixel_format_bpp(info.default_format);
       uint32_t eff_align = info.fb_align_bytes > 64u ? info.fb_align_bytes : 64u;
       uint32_t native_stride = ((uint32_t)info.width * bpp + (eff_align - 1u)) & ~(eff_align - 1u);
       uint32_t pad_stride = native_stride + DISPLAY_TEST_PAD_BYTES;
       uint32_t total_bytes = pad_stride * info.height;
-      os_display_fb_spec spec;
+      os_surface_spec spec;
 
       if (bpp == 0u)
         {
@@ -676,19 +678,19 @@ static int cmd_bars(bool padded)
 
   g_bars_fb_valid = true;
 
-  res = os_display_fb_map_cpu(&g_bars_fb, OS_DISPLAY_MAP_WRITE_DISCARD, &ptr);
+  res = os_surface_map_cpu(&g_bars_fb, OS_SURFACE_MAP_WRITE_DISCARD, &ptr);
   if (res.code != OS_OK || ptr == NULL)
     {
-      printf("[FAIL] os_display_fb_map_cpu failed (code=%u)\n", (unsigned int)res.code);
+      printf("[FAIL] os_surface_map_cpu failed (code=%u)\n", (unsigned int)res.code);
       goto fail;
     }
 
   draw_smpte_bars(ptr, &g_bars_fb);
 
-  res = os_display_fb_unmap_cpu(&g_bars_fb);
+  res = os_surface_unmap_cpu(&g_bars_fb);
   if (res.code != OS_OK)
     {
-      printf("[FAIL] os_display_fb_unmap_cpu failed (code=%u)\n", (unsigned int)res.code);
+      printf("[FAIL] os_surface_unmap_cpu failed (code=%u)\n", (unsigned int)res.code);
       goto fail;
     }
 
@@ -736,7 +738,7 @@ static int cmd_flip(int argc, char *argv[])
 {
   uint32_t frames = DISPLAY_TEST_DEFAULT_FPS_N;
   bool async_mode = false;
-  os_display_fb fbs[3];
+  os_surface fbs[3];
   bool fb_alloced[3] = { false, false, false };
   bool fb_has_prev[3] = { false, false, false };
   uint32_t fb_prev_x[3] = { 0u, 0u, 0u };
@@ -821,7 +823,7 @@ static int cmd_flip(int argc, char *argv[])
   {
     uint8_t *ptr = NULL;
 
-    res = os_display_fb_map_cpu(&fbs[0], OS_DISPLAY_MAP_WRITE_DISCARD, &ptr);
+    res = os_surface_map_cpu(&fbs[0], OS_SURFACE_MAP_WRITE_DISCARD, &ptr);
     if (res.code != OS_OK || ptr == NULL)
       {
         printf("[FAIL] Initial map_cpu failed (code=%u)\n", (unsigned int)res.code);
@@ -830,7 +832,7 @@ static int cmd_flip(int argc, char *argv[])
     draw_moving_bar_frame(ptr, &fbs[0], 0u, bar_w, false, 0u);
     fb_has_prev[0] = true;
     fb_prev_x[0] = 0u;
-    (void)os_display_fb_unmap_cpu(&fbs[0]);
+    (void)os_surface_unmap_cpu(&fbs[0]);
   }
 
   res = os_display_present(g_disp, &fbs[0], NULL, 0u,
@@ -885,11 +887,11 @@ static int cmd_flip(int argc, char *argv[])
           goto cleanup;
         }
 
-      res = os_display_fb_map_cpu(&fbs[chosen],
-                                  fb_has_prev[chosen]
-                                    ? OS_DISPLAY_MAP_READ_WRITE
-                                    : OS_DISPLAY_MAP_WRITE_DISCARD,
-                                  &ptr);
+      res = os_surface_map_cpu(&fbs[chosen],
+                               fb_has_prev[chosen]
+                                 ? OS_SURFACE_MAP_READ_WRITE
+                                 : OS_SURFACE_MAP_WRITE_DISCARD,
+                               &ptr);
       if (res.code != OS_OK || ptr == NULL)
         {
           printf("[FAIL] Frame %" PRIu32 ": map_cpu failed (code=%u)\n",
@@ -902,7 +904,7 @@ static int cmd_flip(int argc, char *argv[])
       fb_has_prev[chosen] = true;
       fb_prev_x[chosen] = bar_x;
 
-      res = os_display_fb_unmap_cpu(&fbs[chosen]);
+      res = os_surface_unmap_cpu(&fbs[chosen]);
       if (res.code != OS_OK)
         {
           printf("[FAIL] Frame %" PRIu32 ": unmap_cpu failed (code=%u)\n",
@@ -970,10 +972,7 @@ cleanup:
         {
           if (fb_alloced[i])
             {
-              if (fbs[i]._cpu_mapped)
-                {
-                  (void)os_display_fb_unmap_cpu(&fbs[i]);
-                }
+              (void)os_surface_unmap_cpu(&fbs[i]);
               (void)os_display_fb_free(g_disp, &fbs[i]);
             }
         }

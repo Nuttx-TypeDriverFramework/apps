@@ -1,0 +1,33 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_GFX2D_TEST
+	bool "Typed 2D graphics accelerator (DMA2D) verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_GFX2D
+		(e.g. STM32H7 DMA2D): inspect capabilities/state, verify R2M fill,
+		M2M/PFC blit with byte-granular padded RGB888 stride, Porter-Duff
+		SrcOver blending, multi-chunk tinted A8 mask batches, memory bandwidth
+		benchmarks, live LTDC visual demo, and concurrent DMA2D+LTDC stress.
+
+if TESTING_TYPED_GFX2D_TEST
+
+config TESTING_TYPED_GFX2D_TEST_PROGNAME
+	string "Program name"
+	default "gfx2d_test"
+
+config TESTING_TYPED_GFX2D_TEST_PRIORITY
+	int "Typed gfx2d test task priority"
+	default 100
+
+config TESTING_TYPED_GFX2D_TEST_STACKSIZE
+	int "Typed gfx2d test stack size"
+	default 4096
+
+endif # TESTING_TYPED_GFX2D_TEST
+endif # TYPED_DRIVER_FRAMEWORK
