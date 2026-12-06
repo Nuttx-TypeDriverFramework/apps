@@ -1,7 +1,6 @@
 {
-  "formatVersion": 1,
-  "kind": "apps",
   "id": "NuttX-Apps",
+  "kind": "apps",
   "version": "1.0.0",
   "displayName": "NuttX Applications"
 }

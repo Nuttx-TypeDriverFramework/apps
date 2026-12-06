@@ -167,6 +167,8 @@ static uint8_t g_dtcm_arena[SDMMC_TEST_DTCM_CAP];
 
 static os_block_info           g_info_scratch;
 static os_block_automount_info g_am_info_scratch;
+static char g_am_dev_scratch[64];
+static char g_am_mp_scratch[64];
 static struct stat             g_stat_scratch;
 static raw_cmd_args    g_raw_args;
 static mt_worker_ctx   g_mt_workers[MT_MAX_THREADS];
@@ -2132,42 +2134,65 @@ static int cmd_automount(const char *action, const char *mount_dir)
 
   if (action == NULL || strcmp(action, "status") == 0)
     {
-      memset(&g_am_info_scratch, 0, sizeof(g_am_info_scratch));
-      res = os_block_automount_get_info(&g_am_info_scratch);
-      if (res.code != OS_OK)
+      uint32_t count = os_block_automount_count();
+      uint32_t i;
+
+      if (count == 0u)
         {
-          printf("[FAIL] os_block_automount_get_info failed: code=%u\n",
-                 (unsigned int)res.code);
-          return 1;
+          printf("=== Typed Block Automount Status ===\n");
+          printf("  State   : STOPPED\n");
+          printf("  Device  : <none> -> <none>\n");
+          return 0;
         }
 
-      printf("=== Typed Block Automount Status ===\n");
-      printf("  State   : %s\n", g_am_info_scratch.running ? "RUNNING" : "STOPPED");
-      printf("  Device  : %s -> %s\n",
-             g_am_info_scratch.dev_path[0] != '\0'
-               ? g_am_info_scratch.dev_path : "<none>",
-             g_am_info_scratch.mount_point[0] != '\0'
-               ? g_am_info_scratch.mount_point : "<none>");
-      printf("  Media   : present=%s, mounted=%s\n",
-             g_am_info_scratch.present ? "YES" : "NO",
-             g_am_info_scratch.mounted ? "YES" : "NO");
-      printf("  Events  : insert=%" PRIu32 ", remove=%" PRIu32
-             ", mount_ok=%" PRIu32 ", mount_fail=%" PRIu32
-             ", last_errno=%d\n",
-             g_am_info_scratch.insert_count,
-             g_am_info_scratch.remove_count,
-             g_am_info_scratch.mount_ok_count,
-             g_am_info_scratch.mount_fail_count,
-             g_am_info_scratch.last_mount_errno);
+      for (i = 0u; i < count; i++)
+        {
+          memset(&g_am_info_scratch, 0, sizeof(g_am_info_scratch));
+          res = os_block_automount_get_info_at(i,
+                                               &g_am_info_scratch,
+                                               g_am_dev_scratch,
+                                               sizeof(g_am_dev_scratch),
+                                               g_am_mp_scratch,
+                                               sizeof(g_am_mp_scratch));
+          if (res.code != OS_OK)
+            {
+              printf("[FAIL] os_block_automount_get_info_at(%" PRIu32
+                     ") failed: code=%u\n",
+                     i, (unsigned int)res.code);
+              return 1;
+            }
+
+          printf("=== Typed Block Automount Status [%" PRIu32 "] ===\n", i);
+          printf("  State   : %s\n",
+                 g_am_info_scratch.running ? "RUNNING" : "STOPPED");
+          printf("  Device  : %s -> %s\n",
+                 (g_am_info_scratch.dev_path != NULL &&
+                  g_am_info_scratch.dev_path[0] != '\0')
+                   ? g_am_info_scratch.dev_path : "<none>",
+                 (g_am_info_scratch.mount_point != NULL &&
+                  g_am_info_scratch.mount_point[0] != '\0')
+                   ? g_am_info_scratch.mount_point : "<none>");
+          printf("  Media   : present=%s, mounted=%s\n",
+                 g_am_info_scratch.present ? "YES" : "NO",
+                 g_am_info_scratch.mounted ? "YES" : "NO");
+          printf("  Events  : insert=%" PRIu32 ", remove=%" PRIu32
+                 ", mount_ok=%" PRIu32 ", mount_fail=%" PRIu32
+                 ", last_errno=%d\n",
+                 g_am_info_scratch.insert_count,
+                 g_am_info_scratch.remove_count,
+                 g_am_info_scratch.mount_ok_count,
+                 g_am_info_scratch.mount_fail_count,
+                 g_am_info_scratch.last_mount_errno);
+        }
       return 0;
     }
 
   if (strcmp(action, "stop") == 0)
     {
-      res = os_block_automount_stop();
+      res = os_block_automount_stop_all();
       if (res.code != OS_OK)
         {
-          printf("[FAIL] os_block_automount_stop failed: code=%u\n",
+          printf("[FAIL] os_block_automount_stop_all failed: code=%u\n",
                  (unsigned int)res.code);
           return 1;
         }

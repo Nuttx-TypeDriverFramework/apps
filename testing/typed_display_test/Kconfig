@@ -1,0 +1,32 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_DISPLAY_TEST
+	bool "Typed display scanout, color bars, flip, and backlight test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_DISPLAY
+		(e.g. STM32H7 LTDC): inspect panel geometry/state, render 8-bar SMPTE
+		color bars (native and +64B padded stride), run tear-free SYNC/ASYNC
+		VSync flip benchmarks, and control backlight/power states.
+
+if TESTING_TYPED_DISPLAY_TEST
+
+config TESTING_TYPED_DISPLAY_TEST_PROGNAME
+	string "Program name"
+	default "display_test"
+
+config TESTING_TYPED_DISPLAY_TEST_PRIORITY
+	int "Typed display test task priority"
+	default 100
+
+config TESTING_TYPED_DISPLAY_TEST_STACKSIZE
+	int "Typed display test stack size"
+	default 4096
+
+endif # TESTING_TYPED_DISPLAY_TEST
+endif # TYPED_DRIVER_FRAMEWORK

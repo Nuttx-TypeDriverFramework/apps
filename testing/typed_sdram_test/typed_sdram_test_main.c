@@ -1108,7 +1108,10 @@ static int cmd_dma(void)
     os_block blk = { 0u };
 
     memset(&g_am_info, 0, sizeof(g_am_info));
-    if (os_block_automount_get_info(&g_am_info).code == OS_OK &&
+    if (os_block_automount_get_info_alias(OS_ALIAS_SDCARD,
+                                          &g_am_info,
+                                          NULL, 0u,
+                                          NULL, 0u).code == OS_OK &&
         g_am_info.running && !g_am_info.suspended)
       {
         if (os_block_automount_suspend(OS_ALIAS_SDCARD, false).code == OS_OK)

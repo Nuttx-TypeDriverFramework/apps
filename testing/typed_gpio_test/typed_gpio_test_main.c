@@ -43,6 +43,9 @@ static const gpio_named_alias k_board_gpios[] =
 #ifdef OS_ALIAS_KEY0
   { "key0",      OS_ALIAS_KEY0 },
 #endif
+#ifdef OS_ALIAS_WKUP
+  { "wkup",      OS_ALIAS_WKUP },
+#endif
 #ifdef OS_ALIAS_PHY_RST
   { "phy_rst",   OS_ALIAS_PHY_RST },
 #endif
@@ -342,6 +345,7 @@ static int cmd_key(uint32_t timeout_ms)
 #endif
 }
 
+#if defined(OS_ALIAS_GPIO_OUT0) && defined(OS_ALIAS_GPIO_IN0)
 typedef struct loopback_listener_ctx
 {
   os_gpio_listener base;
@@ -444,6 +448,7 @@ static int verify_wait_edge_step(os_gpio out_gpio,
 
   return 0;
 }
+#endif
 
 static int cmd_loopback(void)
 {

@@ -8,9 +8,13 @@
 #include <nuttx/clock.h>
 #include <nuttx/semaphore.h>
 #include <nuttx/typed/dma.h>
-#include <nuttx/typed/mtd.h>
+#ifdef CONFIG_OS_MTD
+#  include <nuttx/typed/mtd.h>
+#endif
 #include <nuttx/typed/platform.h>
-#include <nuttx/typed/spi.h>
+#ifdef CONFIG_OS_SPI
+#  include <nuttx/typed/spi.h>
+#endif
 #include <nuttx/typed/types.h>
 #include <nuttx/typed/uart.h>
 
@@ -84,6 +88,8 @@ static const char *family_label(os_family_kind family)
         return "MTD";
       case OS_FAMILY_BLOCK:
         return "BLOCK";
+      case OS_FAMILY_DISPLAY:
+        return "DISPLAY";
       default:
         return "OTHER";
     }
@@ -122,11 +128,16 @@ static const os_uart_alias *select_aux_uart_alias(const char **out_alias_label,
   const os_device_desc *dbg = NULL;
   const os_device_desc *mb  = NULL;
 
+#ifdef OS_ALIAS_DEBUG
   (void)os_platform_resolve_alias(
       OS_ALIAS_DEBUG->name, OS_ALIAS_DEBUG->optional, OS_FAMILY_UART, &dbg);
+#endif
+#ifdef OS_ALIAS_MODBUS
   (void)os_platform_resolve_alias(
       OS_ALIAS_MODBUS->name, OS_ALIAS_MODBUS->optional, OS_FAMILY_UART, &mb);
+#endif
 
+#ifdef OS_ALIAS_MODBUS
   if (mb != NULL && mb != con)
     {
       if (out_alias_label != NULL)
@@ -139,7 +150,11 @@ static const os_uart_alias *select_aux_uart_alias(const char **out_alias_label,
         }
       return OS_ALIAS_MODBUS;
     }
+#else
+  (void)mb;
+#endif
 
+#ifdef OS_ALIAS_DEBUG
   if (dbg != NULL && dbg != con)
     {
       if (out_alias_label != NULL)
@@ -152,6 +167,9 @@ static const os_uart_alias *select_aux_uart_alias(const char **out_alias_label,
         }
       return OS_ALIAS_DEBUG;
     }
+#else
+  (void)dbg;
+#endif
 
   return NULL;
 }
@@ -180,12 +198,21 @@ static int cmd_info(void)
   printf("  Console      : %s\n",
          (con != NULL && con->name != NULL) ? con->name : "(none)");
 
+#ifdef OS_ALIAS_DEBUG
   (void)os_platform_resolve_alias(
       OS_ALIAS_DEBUG->name, OS_ALIAS_DEBUG->optional, OS_FAMILY_UART, &dbg);
+#endif
+#ifdef OS_ALIAS_MODBUS
   (void)os_platform_resolve_alias(
       OS_ALIAS_MODBUS->name, OS_ALIAS_MODBUS->optional, OS_FAMILY_UART, &mb);
+#endif
+#ifdef OS_ALIAS_STORAGE
   stg_res = os_platform_resolve_alias(
       OS_ALIAS_STORAGE->name, OS_ALIAS_STORAGE->optional, OS_FAMILY_MTD, &stg);
+#else
+  memset(&stg_res, 0, sizeof(stg_res));
+  stg_res.code = OS_NOT_FOUND;
+#endif
 
   printf("  Aliases      : debug->%s | modbus->%s | storage->%s (code=%u)\n",
          (dbg != NULL && dbg->name != NULL) ? dbg->name : "(unbound)",
@@ -423,6 +450,7 @@ static int cmd_rxstress(uint32_t baud, uint32_t seconds, uint32_t pause_ms)
 
 static int cmd_spiflash(uint64_t sector_offset)
 {
+#if defined(CONFIG_OS_MTD) && defined(CONFIG_OS_SPI) && defined(OS_ALIAS_STORAGE)
   const os_device_desc *stg_dev = NULL;
   char bus_path[64];
   os_mtd mtd = { 0u };
@@ -601,6 +629,11 @@ static int cmd_spiflash(uint64_t sector_offset)
 
   printf("[PASS] SPI multi-slave + W25Qxx DTCM/Flash/Unaligned-WB canary test passed!\n");
   return 0;
+#else
+  (void)sector_offset;
+  printf("[SKIP] CONFIG_OS_MTD / CONFIG_OS_SPI / OS_ALIAS_STORAGE not enabled on this board\n");
+  return 0;
+#endif
 }
 
 static int cmd_selftest(void)
@@ -614,7 +647,9 @@ static int cmd_selftest(void)
   os_uart dup = { 0u };
   os_uart_rx_info rx_info;
   os_uart_state st;
+#if defined(CONFIG_OS_MTD) && defined(OS_ALIAS_STORAGE)
   os_mtd mtd = { 0u };
+#endif
   struct
   {
     OS_CACHE_ALIGNED(32) uint8_t front_guard[32];
@@ -816,6 +851,7 @@ static int cmd_selftest(void)
     }
 
   /* 5. WP9 Single-firmware OS_ALIAS_STORAGE check */
+#if defined(CONFIG_OS_MTD) && defined(OS_ALIAS_STORAGE)
   res = os_mtd_open(OS_ALIAS_STORAGE, &mtd);
   if (res.code == OS_OK)
     {
@@ -837,6 +873,7 @@ static int cmd_selftest(void)
              "; connect W25Qxx to Header H1 SPI4)\n",
              (unsigned int)res.code);
     }
+#endif
 
   printf("=== ALL SELF-TESTS PASSED ON BOARD '%s' ===\n",
          os_platform_board_name());

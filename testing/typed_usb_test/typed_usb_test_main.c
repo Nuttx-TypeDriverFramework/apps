@@ -249,7 +249,7 @@ static int usb_net_bring_up(const char *ip_override,
   res = os_usb_net_get_info(net, &info);
   (void)os_usb_net_close(net);
   if (res.code != OS_OK || !info.netdev_registered ||
-      info.netif_name[0] == '\0')
+      info.ifname[0] == '\0')
     {
       if (!silent_if_absent)
         {
@@ -289,23 +289,23 @@ static int usb_net_bring_up(const char *ip_override,
             return 1;
           }
 
-        ret = netlib_set_ipv4addr(info.netif_name, &addr);
+        ret = netlib_set_ipv4addr(info.ifname, &addr);
         if (ret < 0)
           {
             printf("[net] set IPv4 address on %s failed: %d\n",
-                   info.netif_name, ret);
+                   info.ifname, ret);
             return 1;
           }
 
-        ret = netlib_set_ipv4netmask(info.netif_name, &mask);
+        ret = netlib_set_ipv4netmask(info.ifname, &mask);
         if (ret < 0)
           {
             printf("[net] set IPv4 netmask on %s failed: %d\n",
-                   info.netif_name, ret);
+                   info.ifname, ret);
             return 1;
           }
       }
-    else if (netlib_get_ipv4addr(info.netif_name, &addr) < 0 ||
+    else if (netlib_get_ipv4addr(info.ifname, &addr) < 0 ||
              addr.s_addr == 0u)
       {
         uint8_t o3 = (info.mac[4] == 0u || info.mac[4] == 255u)
@@ -319,8 +319,8 @@ static int usb_net_bring_up(const char *ip_override,
         if (inet_pton(AF_INET, default_ip, &addr) == 1 &&
             inet_pton(AF_INET, "255.255.0.0", &mask) == 1)
           {
-            (void)netlib_set_ipv4addr(info.netif_name, &addr);
-            (void)netlib_set_ipv4netmask(info.netif_name, &mask);
+            (void)netlib_set_ipv4addr(info.ifname, &addr);
+            (void)netlib_set_ipv4netmask(info.ifname, &mask);
           }
       }
   }
@@ -331,7 +331,7 @@ static int usb_net_bring_up(const char *ip_override,
     }
 #endif
 
-  ret = netlib_ifup(info.netif_name);
+  ret = netlib_ifup(info.ifname);
   if (ret == 0)
     {
 #ifdef CONFIG_NET_IPv4
@@ -342,23 +342,23 @@ static int usb_net_bring_up(const char *ip_override,
 
       memset(&cur_ip, 0, sizeof(cur_ip));
       memset(&cur_mask, 0, sizeof(cur_mask));
-      if (netlib_get_ipv4addr(info.netif_name, &cur_ip) == 0 &&
+      if (netlib_get_ipv4addr(info.ifname, &cur_ip) == 0 &&
           inet_ntop(AF_INET, &cur_ip, ip_buf, sizeof(ip_buf)) != NULL)
         {
-          if (netlib_get_ipv4netmask(info.netif_name, &cur_mask) == 0 &&
+          if (netlib_get_ipv4netmask(info.ifname, &cur_mask) == 0 &&
               inet_ntop(AF_INET, &cur_mask, mask_buf, sizeof(mask_buf)) != NULL)
             {
               printf("[%s] %s %s (UP, ip=%s mask=%s).\n",
                      silent_if_absent ? "usb" : "net",
                      silent_if_absent ? "auto-enabled" : "enabled",
-                     info.netif_name, ip_buf, mask_buf);
+                     info.ifname, ip_buf, mask_buf);
             }
           else
             {
               printf("[%s] %s %s (UP, ip=%s).\n",
                      silent_if_absent ? "usb" : "net",
                      silent_if_absent ? "auto-enabled" : "enabled",
-                     info.netif_name, ip_buf);
+                     info.ifname, ip_buf);
             }
         }
       else
@@ -367,7 +367,7 @@ static int usb_net_bring_up(const char *ip_override,
           printf("[%s] %s %s (UP).\n",
                  silent_if_absent ? "usb" : "net",
                  silent_if_absent ? "auto-enabled" : "enabled",
-                 info.netif_name);
+                 info.ifname);
         }
       return 0;
     }
@@ -375,7 +375,7 @@ static int usb_net_bring_up(const char *ip_override,
   printf("[%s] %s %s failed: %d\n",
          silent_if_absent ? "usb" : "net",
          silent_if_absent ? "auto-enable" : "enable",
-         info.netif_name, ret);
+         info.ifname, ret);
   return 1;
 }
 #endif
@@ -947,6 +947,8 @@ static int cmd_msc_status(void)
 {
   const os_device_desc *msc_dev = find_first_family_device(OS_FAMILY_USB_MSC);
   char msc_path[64];
+  char am_dev_buf[64];
+  char am_mp_buf[64];
   os_usb_msc_state mst;
   os_block_automount_info am;
   os_result res;
@@ -954,7 +956,9 @@ static int cmd_msc_status(void)
   os_usb_msc handle = OS_USB_MSC_INVALID;
 
   memset(&am, 0, sizeof(am));
-  res = os_block_automount_get_info(&am);
+  res = os_block_automount_get_info_at(0u, &am,
+                                       am_dev_buf, sizeof(am_dev_buf),
+                                       am_mp_buf, sizeof(am_mp_buf));
   printf("[msc] automount: rc=%u running=%d present=%d mounted=%d suspended=%d "
          "ins=%" PRIu32 " rem=%" PRIu32 " ok=%" PRIu32 " fail=%" PRIu32
          " dev=%s mp=%s\n",
@@ -967,8 +971,9 @@ static int cmd_msc_status(void)
          am.remove_count,
          am.mount_ok_count,
          am.mount_fail_count,
-         am.dev_path[0] != '\0' ? am.dev_path : "",
-         am.mount_point[0] != '\0' ? am.mount_point : "");
+         (am.dev_path != NULL && am.dev_path[0] != '\0') ? am.dev_path : "",
+         (am.mount_point != NULL && am.mount_point[0] != '\0')
+           ? am.mount_point : "");
 
   if (g_msc_auto.running && g_msc_auto.msc.v != 0u)
     {
@@ -1462,7 +1467,7 @@ static int cmd_net(int argc, char *argv[])
          "mac=%02x:%02x:%02x:%02x:%02x:%02x ntb_in=%" PRIu32
          " ntb_out=%" PRIu32 "\n",
          path,
-         info.netif_name[0] != '\0' ? info.netif_name : "<none>",
+         info.ifname[0] != '\0' ? info.ifname : "<none>",
          info.netdev_registered ? 1 : 0,
          info.configured ? 1 : 0,
          info.link_up ? 1 : 0,

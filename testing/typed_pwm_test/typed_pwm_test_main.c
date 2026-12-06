@@ -39,6 +39,9 @@ static pwm_named_slot g_board_pwms[] =
 #ifdef OS_ALIAS_PWM2
   { "pwm2", OS_ALIAS_PWM2, OS_PWM_INVALID },
 #endif
+#ifdef OS_ALIAS_BL0
+  { "bl0", OS_ALIAS_BL0, OS_PWM_INVALID },
+#endif
 };
 
 #define BOARD_PWM_COUNT (sizeof(g_board_pwms) / sizeof(g_board_pwms[0]))
