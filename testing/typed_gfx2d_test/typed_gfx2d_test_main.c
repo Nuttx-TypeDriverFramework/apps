@@ -1631,7 +1631,24 @@ static int test_blend_3surf(os_gfx2d gfx)
           uint32_t got = decode_pixel_argb(OS_PIXEL_FMT_ARGB8888,
                                            row + (size_t)x * 4u);
 
-          if (!check_argb_tol("BLEND(3-surf)", x, y, got, ref, true, 1u))
+          if ((ref >> 24u) == 0u)
+            {
+              /* Straight-alpha A_out == 0 (A_fg == 0 && A_bg == 0): output
+               * alpha MUST be 0x00; RGB channels are unspecified across
+               * hardware blitters (verified STM32H743 Rev V Chrom-ART
+               * saturates 0/0 unsigned division to 0x00FFFFFF).
+               */
+              if ((got >> 24u) != 0x00u)
+                {
+                  printf("[FAIL] BLEND(3-surf) non-zero alpha at (%" PRIu32
+                         ",%" PRIu32 "): got=0x%08" PRIx32
+                         " (expected A=0x00)\n",
+                         x, y, got);
+                  (void)os_surface_unmap_cpu(&dst);
+                  goto out;
+                }
+            }
+          else if (!check_argb_tol("BLEND(3-surf)", x, y, got, ref, true, 1u))
             {
               (void)os_surface_unmap_cpu(&dst);
               goto out;
@@ -1640,7 +1657,8 @@ static int test_blend_3surf(os_gfx2d gfx)
     }
 
   (void)os_surface_unmap_cpu(&dst);
-  printf("  [OK] OP_BLEND 3-surface ARGB8888 SrcOver (incl. Aout==0, +-1 LSB)\n");
+  printf("  [OK] OP_BLEND 3-surface ARGB8888 SrcOver "
+         "(Aout==0: A==0x00 RGB unspec, else +-1 LSB)\n");
   ret = 0;
 
 out:
@@ -1981,6 +1999,16 @@ static int cmd_mask(void)
       uint32_t ink = mask_ink_for_slot(i);
       uint32_t ink_a = (ink >> 24u) & 0xFFu;
 
+      /* Single-stage (ink_a == 0xFF, NO_MODIF_ALPHA) is within +-1 LSB of the
+       * rounded reference. When ink_a < 0xFF, Chrom-ART performs two-stage
+       * truncating /255 (COMBINE_ALPHA then SrcOver blender), giving a proven
+       * worst-case diff in [-1, +2] LSB over all [0..255]^4 inputs (verified on
+       * STM32H743 Rev V at slot 5 (86,1), cov=0x2F, ink=0x80C13953,
+       * bg=0xFF102030: hw floor(128*47/255)=23, R=floor(8151/255)=0x1F vs ref
+       * round=24, R=0x21 -> got=0xFF1F2233 vs ref=0xFF212233).
+       */
+      uint32_t tol = (ink_a == 0xFFu) ? 1u : 2u;
+
       for (y = 0u; y < GFX2D_TEST_GLYPH_H; y++)
         {
           const uint8_t *drow = dptr + ((size_t)(gy + y) * dst.stride_bytes);
@@ -1996,7 +2024,8 @@ static int cmd_mask(void)
               uint32_t got  = decode_pixel_argb(OS_PIXEL_FMT_RGB888,
                                                 drow + (size_t)(gx + x) * 3u);
 
-              if (!check_argb_tol("MASK_BLEND", gx + x, gy + y, got, ref, false, 1u))
+              if (!check_argb_tol("MASK_BLEND", gx + x, gy + y, got, ref,
+                                  false, tol))
                 {
                   (void)os_surface_unmap_cpu(&dst);
                   goto out;
@@ -2005,7 +2034,10 @@ static int cmd_mask(void)
         }
     }
 
-  /* Verify extra os_gfx2d_draw_mask() slot at (4, 44) */
+  /* Verify extra os_gfx2d_draw_mask() slot at (4, 44).
+   * ink_a = 0xC0 < 0xFF uses two-stage COMBINE_ALPHA + blender truncation
+   * (up to +-2 LSB vs rounded ref, e.g. at (10,46) cov=99: G=81 vs 83).
+   */
   for (y = 0u; y < GFX2D_TEST_GLYPH_H; y++)
     {
       const uint8_t *drow = dptr + ((size_t)(44u + y) * dst.stride_bytes);
@@ -2018,7 +2050,7 @@ static int cmd_mask(void)
           uint32_t got  = decode_pixel_argb(OS_PIXEL_FMT_RGB888,
                                             drow + (size_t)(4u + x) * 3u);
 
-          if (!check_argb_tol("draw_mask", 4u + x, 44u + y, got, ref, false, 1u))
+          if (!check_argb_tol("draw_mask", 4u + x, 44u + y, got, ref, false, 2u))
             {
               (void)os_surface_unmap_cpu(&dst);
               goto out;
