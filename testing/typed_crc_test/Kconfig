@@ -1,0 +1,33 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_CRC_TEST
+	bool "Typed hardware CRC verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_CRC
+		(e.g. STM32H7 CRC): inspect engine capabilities and telemetry,
+		verify all 8 standard presets plus CRC-16/A, test odd/unaligned
+		chunked streaming and dual-pthread interleaved concurrency, and
+		benchmark hardware CRC-32/IEEE throughput vs software.
+
+if TESTING_TYPED_CRC_TEST
+
+config TESTING_TYPED_CRC_TEST_PROGNAME
+	string "Program name"
+	default "crc_test"
+
+config TESTING_TYPED_CRC_TEST_PRIORITY
+	int "Typed crc test task priority"
+	default 100
+
+config TESTING_TYPED_CRC_TEST_STACKSIZE
+	int "Typed crc test stack size"
+	default 4096
+
+endif # TESTING_TYPED_CRC_TEST
+endif # TYPED_DRIVER_FRAMEWORK

@@ -1,0 +1,32 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_MTD_TEST
+	bool "Typed generic MTD & XIP test (mtd_test)"
+	default n
+	---help---
+		Build the controller-agnostic NSH command-line verification utility
+		for any OS_FAMILY_MTD storage device (info, erase/write/read, unaligned
+		odd-offset/odd-length & cross-page verification, and XIP arbitration,
+		direct-read integrity, empty-read exit regression, and throughput).
+
+if TESTING_TYPED_MTD_TEST
+
+config TESTING_TYPED_MTD_TEST_PROGNAME
+	string "Program name"
+	default "mtd_test"
+
+config TESTING_TYPED_MTD_TEST_PRIORITY
+	int "Typed MTD test task priority"
+	default 100
+
+config TESTING_TYPED_MTD_TEST_STACKSIZE
+	int "Typed MTD test stack size"
+	default 4096
+
+endif # TESTING_TYPED_MTD_TEST
+endif # TYPED_DRIVER_FRAMEWORK

@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_WDT_TEST
+	bool "Typed hardware watchdog verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_WDT (wdt_test):
+		read-only info/state introspection, guarded feed and handoff, pre-timeout ISR
+		reentrant feed, and confirmed hardware reset-cause verification.
+
+if TESTING_TYPED_WDT_TEST
+
+config TESTING_TYPED_WDT_TEST_PROGNAME
+	string "Program name"
+	default "wdt_test"
+
+config TESTING_TYPED_WDT_TEST_PRIORITY
+	int "Typed WDT test task priority"
+	default 100
+
+config TESTING_TYPED_WDT_TEST_STACKSIZE
+	int "Typed WDT test stack size"
+	default 4096
+
+endif # TESTING_TYPED_WDT_TEST
+endif # TYPED_DRIVER_FRAMEWORK

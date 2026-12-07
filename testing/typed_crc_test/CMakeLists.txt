@@ -1,0 +1,17 @@
+if(CONFIG_TESTING_TYPED_CRC_TEST)
+  nuttx_add_application(
+    NAME
+    ${CONFIG_TESTING_TYPED_CRC_TEST_PROGNAME}
+    SRCS
+    typed_crc_test_main.c
+    STACKSIZE
+    ${CONFIG_TESTING_TYPED_CRC_TEST_STACKSIZE}
+    PRIORITY
+    ${CONFIG_TESTING_TYPED_CRC_TEST_PRIORITY}
+    COMPILE_FLAGS
+    -Wall
+    -Wextra
+    -Werror
+    -Wshadow
+    -Wundef)
+endif()
