@@ -1,0 +1,34 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_JPEG_TEST
+	bool "Typed hardware JPEG codec verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_JPEG
+		(e.g. STM32H743 JPGDEC + MDMA): inspect codec capabilities and
+		counters, verify encode/probe/decode roundtrips across chroma
+		subsamplings, pixel formats, odd dimensions, and crop/clip rects,
+		benchmark full-frame throughput, render a live decoded scene onto
+		OS_ALIAS_DISPLAY, and decode VFS .jpg files.
+
+if TESTING_TYPED_JPEG_TEST
+
+config TESTING_TYPED_JPEG_TEST_PROGNAME
+	string "Program name"
+	default "jpeg_test"
+
+config TESTING_TYPED_JPEG_TEST_PRIORITY
+	int "Typed jpeg test task priority"
+	default 100
+
+config TESTING_TYPED_JPEG_TEST_STACKSIZE
+	int "Typed jpeg test stack size"
+	default 6144
+
+endif # TESTING_TYPED_JPEG_TEST
+endif # TYPED_DRIVER_FRAMEWORK

@@ -1,0 +1,34 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_INPUT_TEST
+	bool "Typed input and touch verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_INPUT
+		(e.g. FocalTech FT5446U capacitive touch): inspect controller identity,
+		capabilities, and runtime counters, monitor live multi-touch event
+		streams, verify atomic touch snapshots, and run a 60 FPS 5-finger
+		interactive drawing canvas on OS_FAMILY_DISPLAY + OS_FAMILY_GFX2D
+		(with direct os_surface CPU fallback when GFX2D is absent).
+
+if TESTING_TYPED_INPUT_TEST
+
+config TESTING_TYPED_INPUT_TEST_PROGNAME
+	string "Program name"
+	default "input_test"
+
+config TESTING_TYPED_INPUT_TEST_PRIORITY
+	int "Typed input test task priority"
+	default 100
+
+config TESTING_TYPED_INPUT_TEST_STACKSIZE
+	int "Typed input test stack size"
+	default 4096
+
+endif # TESTING_TYPED_INPUT_TEST
+endif # TYPED_DRIVER_FRAMEWORK

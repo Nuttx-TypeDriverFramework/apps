@@ -1,0 +1,16 @@
+if(CONFIG_TESTING_TYPED_INPUT_TEST)
+  nuttx_add_application(
+    NAME
+    ${CONFIG_TESTING_TYPED_INPUT_TEST_PROGNAME}
+    SRCS
+    typed_input_test_main.c
+    STACKSIZE
+    ${CONFIG_TESTING_TYPED_INPUT_TEST_STACKSIZE}
+    PRIORITY
+    ${CONFIG_TESTING_TYPED_INPUT_TEST_PRIORITY}
+    COMPILE_FLAGS
+    -Wall
+    -Wextra
+    -Werror
+    -Wshadow)
+endif()
