@@ -1,0 +1,9 @@
+############################################################################
+# apps/testing/typed_dtb_tool/Make.defs
+#
+# SPDX-License-Identifier: Apache-2.0
+############################################################################
+
+ifneq ($(CONFIG_TESTING_TYPED_DTB_TOOL),)
+CONFIGURED_APPS += $(APPDIR)/testing/typed_dtb_tool
+endif

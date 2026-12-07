@@ -1,0 +1,15 @@
+if(CONFIG_TESTING_TYPED_DTB_TOOL)
+  nuttx_add_application(
+    NAME
+    ${CONFIG_TESTING_TYPED_DTB_TOOL_PROGNAME}
+    SRCS
+    typed_dtb_tool_main.c
+    STACKSIZE
+    ${CONFIG_TESTING_TYPED_DTB_TOOL_STACKSIZE}
+    PRIORITY
+    ${CONFIG_TESTING_TYPED_DTB_TOOL_PRIORITY}
+    COMPILE_FLAGS
+    -Wall
+    -Wextra
+    -Werror)
+endif()

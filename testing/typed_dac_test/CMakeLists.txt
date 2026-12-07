@@ -1,0 +1,17 @@
+if(CONFIG_TESTING_TYPED_DAC_TEST)
+  nuttx_add_application(
+    NAME
+    ${CONFIG_TESTING_TYPED_DAC_TEST_PROGNAME}
+    SRCS
+    typed_dac_test_main.c
+    STACKSIZE
+    ${CONFIG_TESTING_TYPED_DAC_TEST_STACKSIZE}
+    PRIORITY
+    ${CONFIG_TESTING_TYPED_DAC_TEST_PRIORITY}
+    COMPILE_FLAGS
+    -Wall
+    -Wextra
+    -Werror
+    -Wshadow
+    -Wundef)
+endif()

@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_DTB_TOOL
+	bool "Typed controller-agnostic DTB flash tool (dtb_tool)"
+	default n
+	---help---
+		Build the controller-agnostic NSH utility for inspecting, verifying,
+		erasing, restoring, and Commit-Word-Last burning standard FDT (.dtb)
+		images onto any OS_FAMILY_MTD partition (/dev/typed/dtb by default).
+
+if TESTING_TYPED_DTB_TOOL
+
+config TESTING_TYPED_DTB_TOOL_PROGNAME
+	string "Program name"
+	default "dtb_tool"
+
+config TESTING_TYPED_DTB_TOOL_PRIORITY
+	int "Typed DTB tool task priority"
+	default 100
+
+config TESTING_TYPED_DTB_TOOL_STACKSIZE
+	int "Typed DTB tool stack size"
+	default 4096
+
+endif # TESTING_TYPED_DTB_TOOL
+endif # TYPED_DRIVER_FRAMEWORK

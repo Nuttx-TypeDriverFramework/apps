@@ -1,0 +1,33 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_RNG_TEST
+	bool "Typed hardware TRNG verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_RNG
+		(e.g. STM32H7 TRNG): inspect capabilities and kernel clock, verify
+		odd/unaligned fill and read_u32/u64 extraction, run NIST Monobit /
+		256-bucket chi-square / Shannon entropy / RCT health tests, and
+		benchmark throughput with dual-pthread concurrency and clock parking.
+
+if TESTING_TYPED_RNG_TEST
+
+config TESTING_TYPED_RNG_TEST_PROGNAME
+	string "Program name"
+	default "rng_test"
+
+config TESTING_TYPED_RNG_TEST_PRIORITY
+	int "Typed rng test task priority"
+	default 100
+
+config TESTING_TYPED_RNG_TEST_STACKSIZE
+	int "Typed rng test stack size"
+	default 4096
+
+endif # TESTING_TYPED_RNG_TEST
+endif # TYPED_DRIVER_FRAMEWORK

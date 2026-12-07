@@ -1,0 +1,33 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_DAC_TEST
+	bool "Typed DAC & DMA waveform streaming verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility (dac_test) for
+		OS_FAMILY_DAC: inspect capabilities and live DOR readback, test
+		single/dual writes, ramp sweep, TIM+DMA circular/one-shot sine
+		streaming, self-calibration, DTCM reachability rejection, and
+		latency benchmarks.
+
+if TESTING_TYPED_DAC_TEST
+
+config TESTING_TYPED_DAC_TEST_PROGNAME
+	string "Program name"
+	default "dac_test"
+
+config TESTING_TYPED_DAC_TEST_PRIORITY
+	int "Typed dac test task priority"
+	default 100
+
+config TESTING_TYPED_DAC_TEST_STACKSIZE
+	int "Typed dac test stack size"
+	default 4096
+
+endif # TESTING_TYPED_DAC_TEST
+endif # TYPED_DRIVER_FRAMEWORK

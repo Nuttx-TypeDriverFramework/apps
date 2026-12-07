@@ -1,0 +1,31 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_TIMER_TEST
+	bool "Typed hardware timer verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility for OS_FAMILY_TIMER
+		(timer_test): Counter periodic/one-shot timing, live period updates,
+		ISR listener callbacks, 64-bit quadrature encoder, and input capture.
+
+if TESTING_TYPED_TIMER_TEST
+
+config TESTING_TYPED_TIMER_TEST_PROGNAME
+	string "Program name"
+	default "timer_test"
+
+config TESTING_TYPED_TIMER_TEST_PRIORITY
+	int "Typed timer test task priority"
+	default 100
+
+config TESTING_TYPED_TIMER_TEST_STACKSIZE
+	int "Typed timer test stack size"
+	default 4096
+
+endif # TESTING_TYPED_TIMER_TEST
+endif # TYPED_DRIVER_FRAMEWORK
