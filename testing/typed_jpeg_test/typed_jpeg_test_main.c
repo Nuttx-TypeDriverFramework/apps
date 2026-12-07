@@ -224,11 +224,45 @@ static uint32_t abs_diff_u8(uint8_t a, uint8_t b)
   return (a >= b) ? (uint32_t)(a - b) : (uint32_t)(b - a);
 }
 
+static uint8_t clamp_u8(int32_t v)
+{
+  return (v < 0) ? 0u : ((v > 255) ? 255u : (uint8_t)v);
+}
+
 static uint8_t rgb_to_luma_u8(uint8_t r, uint8_t g, uint8_t b)
 {
   uint32_t y = (UINT32_C(19595) * r + UINT32_C(38470) * g +
                 UINT32_C(7471) * b + UINT32_C(32768)) >> 16u;
   return (y > 255u) ? 255u : (uint8_t)y;
+}
+
+static void rgb_to_ycbcr(uint8_t r, uint8_t g, uint8_t b,
+                         uint8_t *out_y, uint8_t *out_cb, uint8_t *out_cr)
+{
+  int32_t ri = (int32_t)r;
+  int32_t gi = (int32_t)g;
+  int32_t bi = (int32_t)b;
+  uint32_t cb_sum = (uint32_t)(-11058 * ri - 21710 * gi + 32768 * bi + 8421376);
+  uint32_t cr_sum = (uint32_t)( 32768 * ri - 27439 * gi -  5329 * bi + 8421376);
+
+  *out_y  = rgb_to_luma_u8(r, g, b);
+  *out_cb = clamp_u8((int32_t)(cb_sum >> 16u));
+  *out_cr = clamp_u8((int32_t)(cr_sum >> 16u));
+}
+
+static void ycbcr_to_rgb(uint8_t y, uint8_t cb, uint8_t cr,
+                         uint8_t *out_r, uint8_t *out_g, uint8_t *out_b)
+{
+  int32_t yi = (int32_t)y;
+  int32_t cbi = (int32_t)cb - 128;
+  int32_t cri = (int32_t)cr - 128;
+  uint32_t r_off = (uint32_t)(91881 * cri + 32768 + (256 << 16));
+  uint32_t g_off = (uint32_t)(-22554 * cbi - 46802 * cri + 32768 + (256 << 16));
+  uint32_t b_off = (uint32_t)(116130 * cbi + 32768 + (256 << 16));
+
+  *out_r = clamp_u8(yi + (int32_t)(r_off >> 16u) - 256);
+  *out_g = clamp_u8(yi + (int32_t)(g_off >> 16u) - 256);
+  *out_b = clamp_u8(yi + (int32_t)(b_off >> 16u) - 256);
 }
 
 /* Pure-integer PSNR in dB * 100 (1000 * log10(255^2 * N / sum_sq_err)).
@@ -645,6 +679,33 @@ static void read_pixel(os_pixel_format fmt,
         }
         break;
 
+      case OS_PIXEL_FMT_ARGB1555:
+        {
+          uint16_t v = (uint16_t)px[0] | (uint16_t)((uint16_t)px[1] << 8u);
+          uint8_t r5 = (uint8_t)((v >> 10u) & 0x1Fu);
+          uint8_t g5 = (uint8_t)((v >> 5u) & 0x1Fu);
+          uint8_t b5 = (uint8_t)(v & 0x1Fu);
+          *a = ((v & 0x8000u) != 0u) ? 0xFFu : 0x00u;
+          *r = (uint8_t)((r5 << 3u) | (r5 >> 2u));
+          *g = (uint8_t)((g5 << 3u) | (g5 >> 2u));
+          *b = (uint8_t)((b5 << 3u) | (b5 >> 2u));
+        }
+        break;
+
+      case OS_PIXEL_FMT_ARGB4444:
+        {
+          uint16_t v = (uint16_t)px[0] | (uint16_t)((uint16_t)px[1] << 8u);
+          uint8_t a4 = (uint8_t)((v >> 12u) & 0x0Fu);
+          uint8_t r4 = (uint8_t)((v >> 8u) & 0x0Fu);
+          uint8_t g4 = (uint8_t)((v >> 4u) & 0x0Fu);
+          uint8_t b4 = (uint8_t)(v & 0x0Fu);
+          *a = (uint8_t)((a4 << 4u) | a4);
+          *r = (uint8_t)((r4 << 4u) | r4);
+          *g = (uint8_t)((g4 << 4u) | g4);
+          *b = (uint8_t)((b4 << 4u) | b4);
+        }
+        break;
+
       case OS_PIXEL_FMT_RGB888:
         *b = px[0];
         *g = px[1];
@@ -801,7 +862,7 @@ static os_result compare_surfaces_rect(os_surface *src,
                                        uint16_t dst_y,
                                        uint16_t width,
                                        uint16_t height,
-                                       bool grayscale,
+                                       os_jpeg_chroma chroma,
                                        bool check_opaque_alpha,
                                        jpeg_metric *out)
 {
@@ -814,8 +875,6 @@ static os_result compare_surfaces_rect(os_surface *src,
   uint32_t max_err = 0u;
   uint32_t bad_alpha = 0u;
   uint32_t bad_gray = 0u;
-  uint32_t y;
-  uint32_t x;
   os_result res;
 
   memset(out, 0, sizeof(*out));
@@ -833,70 +892,177 @@ static os_result compare_surfaces_rect(os_surface *src,
       return (res.code != OS_OK) ? res : ((os_result){ OS_IO_ERROR, OS_DOMAIN_CORE, 0u, 0u });
     }
 
-  for (y = 0u; y < height; y++)
+  if (chroma == OS_JPEG_CHROMA_420 || chroma == OS_JPEG_CHROMA_422)
     {
-      const uint8_t *srow = src_base + ((size_t)(src_y + y) * src->stride_bytes);
-      const uint8_t *drow = dst_base + ((size_t)(dst_y + y) * dst->stride_bytes);
+      uint32_t bh = (chroma == OS_JPEG_CHROMA_420) ? 2u : 1u;
+      uint32_t by;
+      uint32_t bx;
 
-      for (x = 0u; x < width; x++)
+      for (by = 0u; by < height; by += bh)
         {
-          uint8_t sr;
-          uint8_t sg;
-          uint8_t sb;
-          uint8_t sa;
-          uint8_t dr;
-          uint8_t dg;
-          uint8_t db;
-          uint8_t da;
-
-          read_pixel(src->format, srow + ((size_t)(src_x + x) * src_bpp),
-                     &sr, &sg, &sb, &sa);
-          read_pixel(dst->format, drow + ((size_t)(dst_x + x) * dst_bpp),
-                     &dr, &dg, &db, &da);
-
-          if (check_opaque_alpha && da != 0xFFu)
+          for (bx = 0u; bx < width; bx += 2u)
             {
-              bad_alpha++;
+              uint8_t y_blk[2][2];
+              uint32_t cb_sum = 0u;
+              uint32_t cr_sum = 0u;
+              uint8_t cb_avg;
+              uint8_t cr_avg;
+              uint32_t dy;
+              uint32_t dx;
+
+              for (dy = 0u; dy < bh; dy++)
+                {
+                  uint32_t cy = (by + dy < height) ? (by + dy) : ((uint32_t)height - 1u);
+                  const uint8_t *srow = src_base + ((size_t)(src_y + cy) * src->stride_bytes);
+
+                  for (dx = 0u; dx < 2u; dx++)
+                    {
+                      uint32_t cx = (bx + dx < width) ? (bx + dx) : ((uint32_t)width - 1u);
+                      uint8_t sr;
+                      uint8_t sg;
+                      uint8_t sb;
+                      uint8_t sa;
+                      uint8_t cb;
+                      uint8_t cr;
+
+                      read_pixel(src->format, srow + ((size_t)(src_x + cx) * src_bpp),
+                                 &sr, &sg, &sb, &sa);
+                      rgb_to_ycbcr(sr, sg, sb, &y_blk[dy][dx], &cb, &cr);
+                      cb_sum += cb;
+                      cr_sum += cr;
+                    }
+                }
+
+              if (bh == 2u)
+                {
+                  cb_avg = (uint8_t)((cb_sum + 2u) >> 2u);
+                  cr_avg = (uint8_t)((cr_sum + 2u) >> 2u);
+                }
+              else
+                {
+                  cb_avg = (uint8_t)((cb_sum + 1u) >> 1u);
+                  cr_avg = (uint8_t)((cr_sum + 1u) >> 1u);
+                }
+
+              for (dy = 0u; dy < bh && (by + dy) < height; dy++)
+                {
+                  const uint8_t *drow = dst_base + ((size_t)(dst_y + by + dy) * dst->stride_bytes);
+
+                  for (dx = 0u; dx < 2u && (bx + dx) < width; dx++)
+                    {
+                      uint8_t ref_r;
+                      uint8_t ref_g;
+                      uint8_t ref_b;
+                      uint8_t dr;
+                      uint8_t dg;
+                      uint8_t db;
+                      uint8_t da;
+                      uint32_t er;
+                      uint32_t eg;
+                      uint32_t eb;
+
+                      ycbcr_to_rgb(y_blk[dy][dx], cb_avg, cr_avg, &ref_r, &ref_g, &ref_b);
+                      read_pixel(dst->format, drow + ((size_t)(dst_x + bx + dx) * dst_bpp),
+                                 &dr, &dg, &db, &da);
+
+                      if (check_opaque_alpha && da != 0xFFu)
+                        {
+                          bad_alpha++;
+                        }
+
+                      er = abs_diff_u8(ref_r, dr);
+                      eg = abs_diff_u8(ref_g, dg);
+                      eb = abs_diff_u8(ref_b, db);
+
+                      sum_sq += (uint64_t)er * er + (uint64_t)eg * eg + (uint64_t)eb * eb;
+                      samples += 3u;
+                      if (er > max_err)
+                        {
+                          max_err = er;
+                        }
+                      if (eg > max_err)
+                        {
+                          max_err = eg;
+                        }
+                      if (eb > max_err)
+                        {
+                          max_err = eb;
+                        }
+                    }
+                }
             }
+        }
+    }
+  else
+    {
+      uint32_t y;
+      uint32_t x;
 
-          if (grayscale)
+      for (y = 0u; y < height; y++)
+        {
+          const uint8_t *srow = src_base + ((size_t)(src_y + y) * src->stride_bytes);
+          const uint8_t *drow = dst_base + ((size_t)(dst_y + y) * dst->stride_bytes);
+
+          for (x = 0u; x < width; x++)
             {
-              uint8_t y_ref = rgb_to_luma_u8(sr, sg, sb);
-              uint8_t y_dec = rgb_to_luma_u8(dr, dg, db);
-              uint32_t dy = abs_diff_u8(y_ref, y_dec);
-              uint32_t rg = abs_diff_u8(dr, dg);
-              uint32_t gb = abs_diff_u8(dg, db);
+              uint8_t sr;
+              uint8_t sg;
+              uint8_t sb;
+              uint8_t sa;
+              uint8_t dr;
+              uint8_t dg;
+              uint8_t db;
+              uint8_t da;
 
-              sum_sq += (uint64_t)dy * dy;
-              samples++;
-              if (dy > max_err)
-                {
-                  max_err = dy;
-                }
-              if (rg > 8u || gb > 8u)
-                {
-                  bad_gray++;
-                }
-            }
-          else
-            {
-              uint32_t er = abs_diff_u8(sr, dr);
-              uint32_t eg = abs_diff_u8(sg, dg);
-              uint32_t eb = abs_diff_u8(sb, db);
+              read_pixel(src->format, srow + ((size_t)(src_x + x) * src_bpp),
+                         &sr, &sg, &sb, &sa);
+              read_pixel(dst->format, drow + ((size_t)(dst_x + x) * dst_bpp),
+                         &dr, &dg, &db, &da);
 
-              sum_sq += (uint64_t)er * er + (uint64_t)eg * eg + (uint64_t)eb * eb;
-              samples += 3u;
-              if (er > max_err)
+              if (check_opaque_alpha && da != 0xFFu)
                 {
-                  max_err = er;
+                  bad_alpha++;
                 }
-              if (eg > max_err)
+
+              if (chroma == OS_JPEG_CHROMA_GRAY)
                 {
-                  max_err = eg;
+                  uint8_t y_ref = rgb_to_luma_u8(sr, sg, sb);
+                  uint8_t y_dec = rgb_to_luma_u8(dr, dg, db);
+                  uint32_t dy = abs_diff_u8(y_ref, y_dec);
+                  uint32_t rg = abs_diff_u8(dr, dg);
+                  uint32_t gb = abs_diff_u8(dg, db);
+
+                  sum_sq += (uint64_t)dy * dy;
+                  samples++;
+                  if (dy > max_err)
+                    {
+                      max_err = dy;
+                    }
+                  if (rg > 8u || gb > 8u)
+                    {
+                      bad_gray++;
+                    }
                 }
-              if (eb > max_err)
+              else
                 {
-                  max_err = eb;
+                  uint32_t er = abs_diff_u8(sr, dr);
+                  uint32_t eg = abs_diff_u8(sg, dg);
+                  uint32_t eb = abs_diff_u8(sb, db);
+
+                  sum_sq += (uint64_t)er * er + (uint64_t)eg * eg + (uint64_t)eb * eb;
+                  samples += 3u;
+                  if (er > max_err)
+                    {
+                      max_err = er;
+                    }
+                  if (eg > max_err)
+                    {
+                      max_err = eg;
+                    }
+                  if (eb > max_err)
+                    {
+                      max_err = eb;
+                    }
                 }
             }
         }
@@ -1244,7 +1410,7 @@ static int run_single_roundtrip(os_jpeg jpeg,
 
   res = compare_surfaces_rect(&src, 0u, 0u, &dst, 0u, 0u,
                               tc->width, tc->height,
-                              tc->chroma == OS_JPEG_CHROMA_GRAY,
+                              tc->chroma,
                               check_alpha, &m);
   if (res.code != OS_OK)
     {
@@ -1452,7 +1618,7 @@ static int run_crop_clip_and_cap_tests(os_jpeg jpeg,
         }
 
       res = compare_surfaces_rect(&src, 17u, 13u, &dst, 11u, 7u,
-                                  93u, 67u, false, false, &m);
+                                  93u, 67u, eopts.chroma, false, &m);
       if (res.code != OS_OK || m.psnr_x100 < 3000u)
         {
           printf("  [FAIL] subrect compare PSNR=%" PRIu32 ".%02" PRIu32 " dB\n",
@@ -1502,7 +1668,7 @@ static int run_crop_clip_and_cap_tests(os_jpeg jpeg,
         }
 
       res = compare_surfaces_rect(&src, 17u, 13u, &clip_dst, 60u, 50u,
-                                  36u, 30u, false, false, &m);
+                                  36u, 30u, eopts.chroma, false, &m);
       if (res.code != OS_OK || m.psnr_x100 < 2900u)
         {
           printf("  [FAIL] clip compare PSNR=%" PRIu32 ".%02" PRIu32 " dB\n",
@@ -1982,7 +2148,7 @@ static int cmd_demo(int argc, char *argv[])
         goto cleanup;
       }
 
-    /* Hardware decode directly onto LTDC display framebuffer (0 manual cache calls!) */
+    /* Hardware decode directly onto display framebuffer (0 manual cache calls!) */
     t0_ns = os_typed_now_ns();
     res = os_jpeg_decode(jpeg, bs.ptr, encoded_len, &fb, NULL,
                          OS_DEADLINE_MS(JPEG_TEST_DEADLINE_MS));
