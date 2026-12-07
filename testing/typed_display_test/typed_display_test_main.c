@@ -45,6 +45,7 @@ static uint8_t      *g_bars_ext_buf;
 static bool          g_sdram_heap_owned;
 static os_surface    g_ov_l0_fbs[3];
 static os_surface    g_ov_l1_fbs[3];
+static uint8_t      *g_ov_l1_fast_bufs[3];
 
 static const char *fmt_label(os_pixel_format fmt)
 {
@@ -1263,6 +1264,100 @@ static void draw_overlay_hud_progress(uint8_t *buf,
     }
 }
 
+/* Prefer on-chip fast SRAM for the compact L1 overlay plane so dual-layer
+ * LTDC scanout streams L0 from FMC SDRAM and L1 from internal AXI/D2 SRAM
+ * without SDRAM bank/row contention. Falls back gracefully to standard
+ * os_display_fb_alloc() when no display-reachable ONCHIP_FAST heap fits.
+ */
+static os_result alloc_overlay_l1_fb(os_display disp,
+                                     const os_display_info *info,
+                                     const os_surface_spec *spec,
+                                     os_surface *out_fb,
+                                     uint8_t **out_fast_buf)
+{
+  uint32_t bpp;
+  uint32_t align;
+  uint32_t row_bytes;
+  uint32_t stride;
+  uint32_t total_bytes;
+  uint32_t heap_count;
+  uint32_t h;
+
+  *out_fast_buf = NULL;
+  bpp = os_pixel_format_bpp(spec->format);
+  if (bpp > 0u)
+    {
+      align = (info->fb_align_bytes > 0u) ? (uint32_t)info->fb_align_bytes : 64u;
+      row_bytes = (uint32_t)spec->width * bpp;
+      stride = ((row_bytes + align - 1u) / align) * align;
+      total_bytes = stride * (uint32_t)spec->height;
+
+      heap_count = os_dma_heap_count();
+      for (h = 0u; h < heap_count; h++)
+        {
+          os_dma_heap_info hinfo;
+          char heap_name[40];
+          uint8_t *buf = NULL;
+          os_result res;
+
+          memset(&hinfo, 0, sizeof(hinfo));
+          memset(heap_name, 0, sizeof(heap_name));
+          if (os_dma_get_heap_info(h, &hinfo, heap_name,
+                                   sizeof(heap_name)).code != OS_OK)
+            {
+              continue;
+            }
+          if (hinfo.preference != (uint8_t)OS_DMA_HEAP_ONCHIP_FAST ||
+              hinfo.master_mask == 0u ||
+              hinfo.largest_free_bytes < total_bytes ||
+              hinfo.name_len == 0u ||
+              hinfo.name_len >= sizeof(heap_name))
+            {
+              continue;
+            }
+
+          res = os_dma_alloc_from_heap(heap_name, total_bytes, align,
+                                       &buf, NULL);
+          if (res.code != OS_OK || buf == NULL)
+            {
+              continue;
+            }
+
+          res = os_display_fb_wrap(disp, buf, total_bytes, stride,
+                                   spec, out_fb);
+          if (res.code == OS_OK)
+            {
+              *out_fast_buf = buf;
+              return OS_RESULT_OK;
+            }
+
+          (void)os_dma_free(buf);
+        }
+    }
+
+  return os_display_fb_alloc(disp, spec, out_fb);
+}
+
+static os_result free_overlay_l1_fb(os_display disp,
+                                    os_surface *fb,
+                                    uint8_t **fast_buf)
+{
+  os_result res = os_display_fb_free(disp, fb);
+
+  if (res.code == OS_OK && *fast_buf != NULL)
+    {
+      os_result dres = os_dma_free(*fast_buf);
+
+      *fast_buf = NULL;
+      if (dres.code != OS_OK)
+        {
+          return dres;
+        }
+    }
+
+  return res;
+}
+
 static int cmd_overlay(int argc, char *argv[])
 {
   uint32_t frames = DISPLAY_TEST_OVERLAY_FRAMES;
@@ -1275,6 +1370,7 @@ static int cmd_overlay(int argc, char *argv[])
   os_surface_spec l1_spec;
   bool l0_alloced[3] = { false, false, false };
   bool l1_alloced[3] = { false, false, false };
+  uint32_t l1_sram_count = 0u;
   os_display_layer_cfg batch[2];
   os_rect l0_ribbon;
   os_rect l1_prog;
@@ -1339,6 +1435,7 @@ static int cmd_overlay(int argc, char *argv[])
   memset(&l1_spec, 0, sizeof(l1_spec));
   memset(g_ov_l0_fbs, 0, sizeof(g_ov_l0_fbs));
   memset(g_ov_l1_fbs, 0, sizeof(g_ov_l1_fbs));
+  memset(g_ov_l1_fast_bufs, 0, sizeof(g_ov_l1_fast_bufs));
   memset(batch, 0, sizeof(batch));
   buf_count = async_mode ? 3u : 2u;
 
@@ -1439,35 +1536,29 @@ static int cmd_overlay(int argc, char *argv[])
     }
   else if (rgb888_mode)
     {
+      l1_spec.width = 256u;
+      l1_spec.height = 128u;
       if (fmt_supported(info.supported_formats, OS_PIXEL_FMT_ARGB4444))
         {
-          l1_spec.width = 320u;
-          l1_spec.height = 160u;
           l1_spec.format = OS_PIXEL_FMT_ARGB4444;
         }
       else if (fmt_supported(info.supported_formats, OS_PIXEL_FMT_ARGB8888))
         {
-          l1_spec.width = 256u;
-          l1_spec.height = 128u;
           l1_spec.format = OS_PIXEL_FMT_ARGB8888;
         }
       else if (fmt_supported(info.supported_formats, OS_PIXEL_FMT_ARGB1555))
         {
-          l1_spec.width = 320u;
-          l1_spec.height = 160u;
           l1_spec.format = OS_PIXEL_FMT_ARGB1555;
         }
       else
         {
-          l1_spec.width = 256u;
-          l1_spec.height = 128u;
           l1_spec.format = info.default_format;
         }
     }
   else
     {
-      l1_spec.width = 320u;
-      l1_spec.height = 160u;
+      l1_spec.width = 256u;
+      l1_spec.height = 128u;
       if (fmt_supported(info.supported_formats, OS_PIXEL_FMT_ARGB8888))
         {
           l1_spec.format = OS_PIXEL_FMT_ARGB8888;
@@ -1482,8 +1573,6 @@ static int cmd_overlay(int argc, char *argv[])
         }
       else
         {
-          l1_spec.width = 256u;
-          l1_spec.height = 128u;
           l1_spec.format = info.default_format;
         }
     }
@@ -1508,14 +1597,19 @@ static int cmd_overlay(int argc, char *argv[])
         }
       l0_alloced[i] = true;
 
-      res = os_display_fb_alloc(g_disp, &l1_spec, &g_ov_l1_fbs[i]);
+      res = alloc_overlay_l1_fb(g_disp, &info, &l1_spec, &g_ov_l1_fbs[i],
+                                &g_ov_l1_fast_bufs[i]);
       if (res.code != OS_OK)
         {
-          printf("[FAIL] os_display_fb_alloc(L1[%lu]) failed (code=%u)\n",
+          printf("[FAIL] alloc_overlay_l1_fb(L1[%lu]) failed (code=%u)\n",
                  (unsigned long)i, (unsigned int)res.code);
           goto cleanup;
         }
       l1_alloced[i] = true;
+      if (g_ov_l1_fast_bufs[i] != NULL)
+        {
+          l1_sram_count++;
+        }
     }
 
   /* Compute animated dirty sub-bands for L0 ribbon and L1 progress bar */
@@ -1845,10 +1939,10 @@ static int cmd_overlay(int argc, char *argv[])
                  (unsigned long)i);
           goto cleanup;
         }
-      res = os_display_fb_free(g_disp, &g_ov_l1_fbs[i]);
+      res = free_overlay_l1_fb(g_disp, &g_ov_l1_fbs[i], &g_ov_l1_fast_bufs[i]);
       if (res.code != OS_OK)
         {
-          printf("[FAIL] Runtime os_display_fb_free(L1[%lu]) failed (code=%u)\n",
+          printf("[FAIL] Runtime free_overlay_l1_fb(L1[%lu]) failed (code=%u)\n",
                  (unsigned long)i, (unsigned int)res.code);
           goto cleanup;
         }
@@ -1869,7 +1963,7 @@ static int cmd_overlay(int argc, char *argv[])
                 (delta_tx_err == 0u) &&
                 (async_mode || delta_drops == 0u);
 
-    printf("[%s] Overlay test (%s, L0=%ux%u %s, L1=%ux%u %s%s, %" PRIu32 " frames, %" PRIu32 " bufs): ",
+    printf("[%s] Overlay test (%s, L0=%ux%u %s, L1=%ux%u %s%s [%s], %" PRIu32 " frames, %" PRIu32 " bufs): ",
            pass ? "PASS" : "FAIL",
            async_mode ? "ASYNC" : "SYNC",
            (unsigned int)l0_spec.width,
@@ -1879,6 +1973,9 @@ static int cmd_overlay(int argc, char *argv[])
            (unsigned int)l1_spec.height,
            fmt_label(l1_spec.format),
            ckey_mode ? "+CKEY" : "",
+           (l1_sram_count == buf_count)
+             ? "SRAM"
+             : ((l1_sram_count > 0u) ? "MIXED" : "SDRAM"),
            frames,
            buf_count);
     printf("%" PRIu64 " ms, %" PRIu64 ".%02" PRIu64 " FPS | "
@@ -1910,7 +2007,8 @@ cleanup:
           if (l1_alloced[i])
             {
               (void)os_surface_unmap_cpu(&g_ov_l1_fbs[i]);
-              (void)os_display_fb_free(g_disp, &g_ov_l1_fbs[i]);
+              (void)free_overlay_l1_fb(g_disp, &g_ov_l1_fbs[i],
+                                       &g_ov_l1_fast_bufs[i]);
             }
           if (l0_alloced[i])
             {
@@ -1930,8 +2028,18 @@ cleanup:
       (void)release_bars_fb();
     }
 
+  for (i = 0u; i < 3u; i++)
+    {
+      if (g_ov_l1_fast_bufs[i] != NULL)
+        {
+          (void)os_dma_free(g_ov_l1_fast_bufs[i]);
+          g_ov_l1_fast_bufs[i] = NULL;
+        }
+    }
+
   memset(g_ov_l0_fbs, 0, sizeof(g_ov_l0_fbs));
   memset(g_ov_l1_fbs, 0, sizeof(g_ov_l1_fbs));
+  memset(g_ov_l1_fast_bufs, 0, sizeof(g_ov_l1_fast_bufs));
   (void)release_owned_sdram_heap();
   return ret;
 }
