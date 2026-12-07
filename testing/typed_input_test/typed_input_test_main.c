@@ -742,6 +742,7 @@ typedef struct draw_ctx
   int16_t                 last_x;
   int16_t                 last_y;
   bool                    have_last_xy;
+  uint8_t                 selected_color;
 } draw_ctx;
 
 static bool g_sdram_heap_owned;
@@ -753,15 +754,6 @@ static const uint32_t k_finger_colors[5] =
   UINT32_C(0xFF3B82F6), /* Slot 2: Blue    */
   UINT32_C(0xFFFACC15), /* Slot 3: Yellow  */
   UINT32_C(0xFFE879F9)  /* Slot 4: Magenta */
-};
-
-static const uint32_t k_finger_dim_colors[5] =
-{
-  UINT32_C(0xFF5C1D24),
-  UINT32_C(0xFF154528),
-  UINT32_C(0xFF1A335C),
-  UINT32_C(0xFF5C4B12),
-  UINT32_C(0xFF522859)
 };
 
 /* Minimal 5x7 uppercase bitmap font (row bits [4..0] left->right) */
@@ -1381,6 +1373,28 @@ static bool hit_clear_button(int16_t x, int16_t y)
          y < (int16_t)(INPUT_TEST_DRAW_CLEAR_Y + INPUT_TEST_DRAW_CLEAR_H);
 }
 
+static bool hit_color_swatch(int16_t x, int16_t y, uint8_t *out_idx)
+{
+  uint32_t i;
+
+  if (y < 4 || y >= (int16_t)INPUT_TEST_DRAW_TOOLBAR_H)
+    {
+      return false;
+    }
+
+  for (i = 0u; i < 5u; i++)
+    {
+      int32_t bx = 140 + (int32_t)(i * 42u);
+      if (x >= (int16_t)(bx - 3) && x < (int16_t)(bx + 35))
+        {
+          *out_idx = (uint8_t)i;
+          return true;
+        }
+    }
+
+  return false;
+}
+
 static void clear_canvas_area(draw_ctx *ctx, os_surface *fb)
 {
   const uint16_t canvas_y0 = INPUT_TEST_DRAW_TOOLBAR_H + INPUT_TEST_DRAW_DIVIDER_H;
@@ -1427,18 +1441,22 @@ static void render_toolbar(draw_ctx *ctx,
              UINT32_C(0xFFFFFFFF),
              "CLEAR");
 
-  /* 5-finger active indicator swatches */
+  /* 5 clickable palette swatches (white frame = selected, inner dot = active finger) */
   for (i = 0u; i < 5u; i++)
     {
       int32_t bx = 140 + (int32_t)(i * 42u);
+      bool selected = (ctx->selected_color == (uint8_t)i);
       bool lit = (active_slot_mask & (UINT32_C(1) << i)) != 0u;
 
+      if (selected)
+        {
+          queue_rect(ctx, fb, bx - 3, 7, 38, 34, UINT32_C(0xFFFFFFFF));
+        }
+      queue_rect(ctx, fb, bx, 10, 32, 28, k_finger_colors[i]);
       if (lit)
         {
-          queue_rect(ctx, fb, bx - 2, 8, 36, 32, UINT32_C(0xFFFFFFFF));
+          queue_rect(ctx, fb, bx + 12, 20, 8, 8, UINT32_C(0xFFFFFFFF));
         }
-      queue_rect(ctx, fb, bx, 10, 32, 28,
-                 lit ? k_finger_colors[i] : k_finger_dim_colors[i]);
     }
 
   /* Coordinate / FPS / mode HUD */
@@ -1680,7 +1698,8 @@ static int cmd_draw(uint32_t seconds)
                 {
                   int16_t sx = map_coord(ev->x, ctx->in_w, ctx->fb_w);
                   int16_t sy = map_coord(ev->y, ctx->in_h, ctx->fb_h);
-                  uint32_t col = k_finger_colors[slot % 5u];
+                  uint32_t col = k_finger_colors[((uint32_t)ctx->selected_color + slot) % 5u];
+                  uint8_t picked = 0u;
 
                   ctx->last_x = sx;
                   ctx->last_y = sy;
@@ -1690,6 +1709,14 @@ static int cmd_draw(uint32_t seconds)
                       hit_clear_button(sx, sy))
                     {
                       clear_now = true;
+                      ctx->prev_valid[slot] = false;
+                      continue;
+                    }
+
+                  if (ev->action == (uint8_t)OS_INPUT_ACTION_DOWN &&
+                      hit_color_swatch(sx, sy, &picked))
+                    {
+                      ctx->selected_color = picked;
                       ctx->prev_valid[slot] = false;
                       continue;
                     }
