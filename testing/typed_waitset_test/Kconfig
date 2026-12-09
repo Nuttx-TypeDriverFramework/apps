@@ -1,0 +1,32 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+if TYPED_DRIVER_FRAMEWORK
+
+config TESTING_TYPED_WAITSET_TEST
+	bool "Typed waitset I/O multiplexer verification test"
+	default n
+	---help---
+		Build the NSH command-line verification utility (waitset_test) for
+		os_waitset: software signals, FIFO coalescing, wake priority,
+		abort/reset, ONESHOT rearm, multi-thread baton-pass relay, and
+		real-silicon single-thread Reactor multiplexing timer/GPIO/RTC/signal.
+
+if TESTING_TYPED_WAITSET_TEST
+
+config TESTING_TYPED_WAITSET_TEST_PROGNAME
+	string "Program name"
+	default "waitset_test"
+
+config TESTING_TYPED_WAITSET_TEST_PRIORITY
+	int "Typed waitset test task priority"
+	default 100
+
+config TESTING_TYPED_WAITSET_TEST_STACKSIZE
+	int "Typed waitset test stack size"
+	default 4096
+
+endif # TESTING_TYPED_WAITSET_TEST
+endif # TYPED_DRIVER_FRAMEWORK
