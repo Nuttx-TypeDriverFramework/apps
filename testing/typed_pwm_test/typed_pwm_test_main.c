@@ -205,7 +205,7 @@ static int cmd_run(const char *alias_name,
   if (has_freq)
     {
       res = os_pwm_set_period_duty(slot->handle,
-                                   OS_PWM_FREQ_HZ(freq_hz),
+                                   os_typed_freq_hz_to_period_ns(freq_hz),
                                    duty_ppm);
     }
   else
@@ -335,7 +335,7 @@ static int cmd_sweep(const char *alias_name)
              slot->label);
       for (i = 0u; i < sizeof(k_freqs) / sizeof(k_freqs[0]); i++)
         {
-          uint64_t period_ns = OS_PWM_FREQ_HZ(k_freqs[i]);
+          uint64_t period_ns = os_typed_freq_hz_to_period_ns(k_freqs[i]);
 
           res = os_pwm_set_period_duty(h, period_ns, 500000u);
           if (res.code != OS_OK)
@@ -357,7 +357,7 @@ static int cmd_sweep(const char *alias_name)
     }
   else
     {
-      res = os_pwm_set_period_duty(h, OS_PWM_FREQ_HZ(2000u), 500000u);
+      res = os_pwm_set_period_duty(h, os_typed_freq_hz_to_period_ns(2000u), 500000u);
       if (res.code != OS_PERMISSION_DENIED)
         {
           printf("[FAIL] fixed-period %s unexpectedly allowed set_period_duty (code=%u)\n",
