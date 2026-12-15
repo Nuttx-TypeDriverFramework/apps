@@ -820,8 +820,8 @@ static int cmd_raw(const raw_cmd_args *args)
   if (res.code != OS_OK)
     {
       printf("[FAIL] Tier-1 aligned os_block_read(LBA=%" PRIu64 ", n=%" PRIu32
-             ") -> code=%u\n",
-             args->read_lba, sectors, (unsigned int)res.code);
+             ") -> code=%u detail=0x%08" PRIx32 "\n",
+             args->read_lba, sectors, (unsigned int)res.code, res.detail);
       (void)os_block_close(blk, OS_DEADLINE_MS(500));
       return 1;
     }
@@ -845,8 +845,8 @@ static int cmd_raw(const raw_cmd_args *args)
                       OS_DEADLINE_MS(5000));
   if (res.code != OS_OK)
     {
-      printf("[FAIL] Tier-2 unaligned os_block_read -> code=%u\n",
-             (unsigned int)res.code);
+      printf("[FAIL] Tier-2 unaligned os_block_read -> code=%u detail=0x%08" PRIx32 "\n",
+             (unsigned int)res.code, res.detail);
       (void)os_block_close(blk, OS_DEADLINE_MS(500));
       return 1;
     }
@@ -878,9 +878,9 @@ static int cmd_raw(const raw_cmd_args *args)
   if (res.code != OS_OK ||
       memcmp(dtcm_rx, g_aligned_arena, dtcm_bytes) != 0)
     {
-      printf("[FAIL] %s (0x%08" PRIxPTR ") read failed (code=%u)\n",
+      printf("[FAIL] %s (0x%08" PRIxPTR ") read failed (code=%u detail=0x%08" PRIx32 ")\n",
              SDMMC_TEST_DTCM_LABEL, (uintptr_t)dtcm_rx,
-             (unsigned int)res.code);
+             (unsigned int)res.code, res.detail);
       (void)os_block_close(blk, OS_DEADLINE_MS(500));
       return 1;
     }
