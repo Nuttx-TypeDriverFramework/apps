@@ -246,12 +246,19 @@ static uint32_t find_device_index(const os_device_desc *target,
   return LSDEV_IDX_NONE;
 }
 
-static bool has_device_notes(const os_platform_boot_desc *bd,
-                             const os_device_desc *dev,
+static bool alias_table_unavailable(uint32_t alias_count)
+{
+  os_alias_entry probe;
+
+  return alias_count > 0u && !os_platform_alias_at(0u, &probe);
+}
+
+static bool has_device_notes(const os_device_desc *dev,
                              const os_device_desc *con,
                              const char *bridge_path,
                              bool mark_orphan)
 {
+  uint32_t alias_count;
   uint32_t i;
 
   if (dev == con || bridge_path != NULL || mark_orphan)
@@ -259,16 +266,17 @@ static bool has_device_notes(const os_platform_boot_desc *bd,
       return true;
     }
 
-  if (bd->aliases != NULL)
+  alias_count = os_platform_alias_count();
+  for (i = 0u; i < alias_count; i++)
     {
-      for (i = 0u; i < bd->alias_count; i++)
+      os_alias_entry ae;
+
+      if (os_platform_alias_at(i, &ae) &&
+          ae.target == dev &&
+          ae.alias != NULL &&
+          ae.alias[0] != '\0')
         {
-          if (bd->aliases[i].target == dev &&
-              bd->aliases[i].alias != NULL &&
-              bd->aliases[i].alias[0] != '\0')
-            {
-              return true;
-            }
+          return true;
         }
     }
 
@@ -276,37 +284,35 @@ static bool has_device_notes(const os_platform_boot_desc *bd,
 }
 
 static void print_device_notes(FILE *out,
-                               const os_platform_boot_desc *bd,
                                const os_device_desc *dev,
                                const os_device_desc *con,
                                const char *bridge_path,
                                bool mark_orphan)
 {
+  uint32_t alias_count = os_platform_alias_count();
+  bool first_alias = true;
   bool printed = false;
   uint32_t i;
 
-  if (bd->aliases != NULL)
+  for (i = 0u; i < alias_count; i++)
     {
-      bool first_alias = true;
+      os_alias_entry ae;
 
-      for (i = 0u; i < bd->alias_count; i++)
+      if (os_platform_alias_at(i, &ae) &&
+          ae.target == dev &&
+          ae.alias != NULL &&
+          ae.alias[0] != '\0')
         {
-          if (bd->aliases[i].target == dev &&
-              bd->aliases[i].alias != NULL &&
-              bd->aliases[i].alias[0] != '\0')
-            {
-              fprintf(out, "%s%s", first_alias ? "alias=" : ",",
-                      bd->aliases[i].alias);
-              first_alias = false;
-              printed = true;
-            }
+          fprintf(out, "%s%s", first_alias ? "alias=" : ",", ae.alias);
+          first_alias = false;
+          printed = true;
         }
     }
 
   if (dev == con)
     {
       fprintf(out, "%s%s", printed ? " " : "",
-              dev->state == OS_DEVICE_STATE_READY ?
+              os_device_state_load_acq(dev) == OS_DEVICE_STATE_READY ?
                 "-> /dev/console" : "console(not-ready)");
       printed = true;
     }
@@ -382,7 +388,7 @@ static const char *parse_target_leaf(const char *arg)
   return leaf;
 }
 
-static int cmd_list(const os_platform_boot_desc *bd, FILE *out)
+static int cmd_list(FILE *out)
 {
   const os_device_desc *con = os_platform_chosen_console();
   uint32_t count = os_platform_device_count();
@@ -424,7 +430,8 @@ static int cmd_list(const os_platform_boot_desc *bd, FILE *out)
 
       widths[0] = clamp_col_width(widths[0], 11u + strlen(safe_name(d->name)), 24u);
       widths[1] = clamp_col_width(widths[1], strlen(fam_str), 12u);
-      widths[2] = clamp_col_width(widths[2], strlen(state_label(d->state)), 8u);
+      widths[2] = clamp_col_width(widths[2],
+                                  strlen(state_label(os_device_state_load_acq(d))), 8u);
       widths[3] = clamp_col_width(widths[3], u32_decimal_len((uint32_t)d->init_level), 5u);
       widths[4] = clamp_col_width(widths[4], strlen(parent_str), 12u);
       widths[5] = clamp_col_width(widths[5], strlen(drv_str), 24u);
@@ -453,6 +460,7 @@ static int cmd_list(const os_platform_boot_desc *bd, FILE *out)
   for (i = 0u; i < count; i++)
     {
       const os_device_desc *d = os_platform_device_at(i);
+      os_device_state dev_state;
       const char *fam_str;
       const char *parent_str;
       const char *drv_str;
@@ -466,15 +474,16 @@ static int cmd_list(const os_platform_boot_desc *bd, FILE *out)
           continue;
         }
 
-      if (d->state == OS_DEVICE_STATE_READY)
+      dev_state = os_device_state_load_acq(d);
+      if (dev_state == OS_DEVICE_STATE_READY)
         {
           ready++;
         }
-      else if (d->state == OS_DEVICE_STATE_FAILED)
+      else if (dev_state == OS_DEVICE_STATE_FAILED)
         {
           failed++;
         }
-      else if (d->state == OS_DEVICE_STATE_UNPROBED)
+      else if (dev_state == OS_DEVICE_STATE_UNPROBED)
         {
           unprobed++;
         }
@@ -497,13 +506,13 @@ static int cmd_list(const os_platform_boot_desc *bd, FILE *out)
       drv_str = (d->driver != NULL && d->driver->name != NULL &&
                  d->driver->name[0] != '\0') ? d->driver->name : "-";
       bridge_path = device_posix_bridge_path(d);
-      notes = has_device_notes(bd, d, con, bridge_path, is_orphan);
+      notes = has_device_notes(d, con, bridge_path, is_orphan);
 
       print_typed_path_padded(out, d->name, widths[0]);
       fputs("  ", out);
       print_padded(out, fam_str, widths[1]);
       fputs("  ", out);
-      print_padded(out, state_label(d->state), widths[2]);
+      print_padded(out, state_label(dev_state), widths[2]);
       fputs("  ", out);
       fprintf(out, "%" PRIu32, (uint32_t)d->init_level);
       stage_len = u32_decimal_len((uint32_t)d->init_level);
@@ -519,7 +528,7 @@ static int cmd_list(const os_platform_boot_desc *bd, FILE *out)
         {
           print_padded(out, drv_str, widths[5]);
           fputs("  ", out);
-          print_device_notes(out, bd, d, con, bridge_path, is_orphan);
+          print_device_notes(out, d, con, bridge_path, is_orphan);
         }
       else
         {
@@ -687,7 +696,7 @@ static void print_tree_indent(FILE *out, uint32_t branch_mask, uint32_t levels)
     }
 }
 
-static int cmd_tree(const os_platform_boot_desc *bd, FILE *out)
+static int cmd_tree(FILE *out)
 {
   const os_device_desc *con = os_platform_chosen_console();
   uint32_t count = os_platform_device_count();
@@ -751,7 +760,7 @@ static int cmd_tree(const os_platform_boot_desc *bd, FILE *out)
       fprintf(out, "%s (%s, %s, stage=%" PRIu32 ")",
               safe_name(d->name),
               resolve_family_name(d->family, fam_buf, sizeof(fam_buf)),
-              state_label(d->state),
+              state_label(os_device_state_load_acq(d)),
               (uint32_t)d->init_level);
 
       if (depth == 0u && rkind == LSDEV_ROOT_ORPHAN)
@@ -767,10 +776,10 @@ static int cmd_tree(const os_platform_boot_desc *bd, FILE *out)
       {
         const char *bridge_path = device_posix_bridge_path(d);
 
-        if (has_device_notes(bd, d, con, bridge_path, false))
+        if (has_device_notes(d, con, bridge_path, false))
           {
             fputc(' ', out);
-            print_device_notes(out, bd, d, con, bridge_path, false);
+            print_device_notes(out, d, con, bridge_path, false);
           }
       }
       fputc('\n', out);
@@ -805,15 +814,16 @@ static int cmd_tree(const os_platform_boot_desc *bd, FILE *out)
   return 0;
 }
 
-static int cmd_aliases(const os_platform_boot_desc *bd, FILE *out)
+static int cmd_aliases(FILE *out)
 {
+  uint32_t alias_count = os_platform_alias_count();
   size_t widths[4] = { 5u, 6u, 8u, 9u };
   uint32_t bound = 0u;
   uint32_t unbound = 0u;
   char fam_buf[16];
   uint32_t i;
 
-  if (bd->alias_count == 0u)
+  if (alias_count == 0u)
     {
       fputs("ALIAS  FAMILY  KIND      TARGET     STATE\n", out);
       fputs("(no aliases)\n", out);
@@ -821,22 +831,30 @@ static int cmd_aliases(const os_platform_boot_desc *bd, FILE *out)
       return 0;
     }
 
-  if (bd->aliases == NULL)
+  if (alias_table_unavailable(alias_count))
     {
       fputs("ALIAS  FAMILY  KIND      TARGET     STATE\n", out);
       fputs("(table unavailable)\n", out);
       return 0;
     }
 
-  for (i = 0u; i < bd->alias_count; i++)
+  for (i = 0u; i < alias_count; i++)
     {
-      const os_alias_entry *ae = &bd->aliases[i];
-      const char *fam_str = resolve_family_name(ae->family, fam_buf, sizeof(fam_buf));
-      size_t target_len = (ae->target != NULL)
-                            ? (11u + strlen(safe_name(ae->target->name)))
-                            : 9u;
+      os_alias_entry ae;
+      const char *fam_str;
+      size_t target_len;
 
-      widths[0] = clamp_col_width(widths[0], strlen(safe_name(ae->alias)), 20u);
+      if (!os_platform_alias_at(i, &ae))
+        {
+          continue;
+        }
+
+      fam_str = resolve_family_name(ae.family, fam_buf, sizeof(fam_buf));
+      target_len = (ae.target != NULL)
+                     ? (11u + strlen(safe_name(ae.target->name)))
+                     : 9u;
+
+      widths[0] = clamp_col_width(widths[0], strlen(safe_name(ae.alias)), 20u);
       widths[1] = clamp_col_width(widths[1], strlen(fam_str), 12u);
       widths[3] = clamp_col_width(widths[3], target_len, 24u);
     }
@@ -850,23 +868,30 @@ static int cmd_aliases(const os_platform_boot_desc *bd, FILE *out)
   print_padded(out, "TARGET", widths[3]);
   fputs("  STATE\n", out);
 
-  for (i = 0u; i < bd->alias_count; i++)
+  for (i = 0u; i < alias_count; i++)
     {
-      const os_alias_entry *ae = &bd->aliases[i];
-      const char *fam_str = resolve_family_name(ae->family, fam_buf, sizeof(fam_buf));
+      os_alias_entry ae;
+      const char *fam_str;
 
-      print_padded(out, safe_name(ae->alias), widths[0]);
+      if (!os_platform_alias_at(i, &ae))
+        {
+          continue;
+        }
+
+      fam_str = resolve_family_name(ae.family, fam_buf, sizeof(fam_buf));
+
+      print_padded(out, safe_name(ae.alias), widths[0]);
       fputs("  ", out);
       print_padded(out, fam_str, widths[1]);
       fputs("  ", out);
-      print_padded(out, ae->optional ? "optional" : "required", widths[2]);
+      print_padded(out, ae.optional ? "optional" : "required", widths[2]);
       fputs("  ", out);
 
-      if (ae->target != NULL)
+      if (ae.target != NULL)
         {
           bound++;
-          print_typed_path_padded(out, ae->target->name, widths[3]);
-          fprintf(out, "  %s\n", state_label(ae->target->state));
+          print_typed_path_padded(out, ae.target->name, widths[3]);
+          fprintf(out, "  %s\n", state_label(os_device_state_load_acq(ae.target)));
         }
       else
         {
@@ -878,7 +903,7 @@ static int cmd_aliases(const os_platform_boot_desc *bd, FILE *out)
 
   fprintf(out, "Total: %" PRIu32 " aliases (%" PRIu32 " bound, %" PRIu32
           " unbound)\n",
-          bd->alias_count, bound, unbound);
+          bound + unbound, bound, unbound);
   return 0;
 }
 
@@ -919,6 +944,8 @@ static int cmd_info(const os_platform_boot_desc *bd, FILE *out)
   const os_device_desc *con = os_platform_chosen_console();
   const char *berr = os_platform_last_boot_error();
   uint32_t dev_count = os_platform_device_count();
+  uint32_t alias_count = os_platform_alias_count();
+  bool aliases_unavail = alias_table_unavailable(alias_count);
   uint32_t ready = 0u;
   uint32_t failed = 0u;
   uint32_t unprobed = 0u;
@@ -932,29 +959,38 @@ static int cmd_info(const os_platform_boot_desc *bd, FILE *out)
   for (i = 0u; i < dev_count; i++)
     {
       const os_device_desc *d = os_platform_device_at(i);
+      os_device_state dev_state;
+
       if (d == NULL)
         {
           continue;
         }
-      if (d->state == OS_DEVICE_STATE_READY)
+      dev_state = os_device_state_load_acq(d);
+      if (dev_state == OS_DEVICE_STATE_READY)
         {
           ready++;
         }
-      else if (d->state == OS_DEVICE_STATE_FAILED)
+      else if (dev_state == OS_DEVICE_STATE_FAILED)
         {
           failed++;
         }
-      else if (d->state == OS_DEVICE_STATE_UNPROBED)
+      else if (dev_state == OS_DEVICE_STATE_UNPROBED)
         {
           unprobed++;
         }
     }
 
-  if (bd->aliases != NULL)
+  if (!aliases_unavail)
     {
-      for (i = 0u; i < bd->alias_count; i++)
+      for (i = 0u; i < alias_count; i++)
         {
-          if (bd->aliases[i].target != NULL)
+          os_alias_entry ae;
+
+          if (!os_platform_alias_at(i, &ae))
+            {
+              continue;
+            }
+          if (ae.target != NULL)
             {
               bound++;
             }
@@ -979,11 +1015,13 @@ static int cmd_info(const os_platform_boot_desc *bd, FILE *out)
     }
   fputc('\n', out);
 
-  fprintf(out, "DTB source      : %s%s (flags=0x%08" PRIx32 ")\n",
+  fprintf(out, "DTB source      : %s%s%s (flags=0x%08" PRIx32 ")\n",
           (flags & (uint32_t)OS_BOOT_FLAG_FALLBACK_DTB) != 0u ?
             "fallback (embedded default)" : "external flash",
           (flags & (uint32_t)OS_BOOT_FLAG_FINGERPRINT_MISMATCH) != 0u ?
             " [fingerprint-mismatch]" : "",
+          (flags & (uint32_t)OS_BOOT_FLAG_OVERLAY_APPLIED) != 0u ?
+            " [OVERLAY_APPLIED]" : "",
           flags);
 
   fputs("Fingerprint     : ", out);
@@ -1001,23 +1039,24 @@ static int cmd_info(const os_platform_boot_desc *bd, FILE *out)
     {
       fprintf(out, "Console         : /dev/typed/%s -> /dev/console%s\n",
               safe_name(con->name),
-              con->state == OS_DEVICE_STATE_READY ? "" : " (not-ready)");
+              os_device_state_load_acq(con) == OS_DEVICE_STATE_READY ?
+                "" : " (not-ready)");
     }
 
   fprintf(out, "Devices         : %" PRIu32 " (ready=%" PRIu32 ", failed=%"
           PRIu32 ", unprobed=%" PRIu32 ")\n",
           dev_count, ready, failed, unprobed);
 
-  if (bd->aliases == NULL && bd->alias_count > 0u)
+  if (aliases_unavail)
     {
       fprintf(out, "Aliases         : %" PRIu32 " (table unavailable)\n",
-              bd->alias_count);
+              alias_count);
     }
   else
     {
       fprintf(out, "Aliases         : %" PRIu32 " (bound=%" PRIu32
               ", unbound=%" PRIu32 ")\n",
-              bd->alias_count, bound, unbound);
+              bound + unbound, bound, unbound);
     }
 
   fprintf(out, "Tables          : drivers=%" PRIu32 ", providers=%" PRIu32
@@ -1028,6 +1067,17 @@ static int cmd_info(const os_platform_boot_desc *bd, FILE *out)
     {
       fprintf(out, "Last boot err   : %s\n", berr);
     }
+
+  {
+    char ov_err[128];
+
+    ov_err[0] = '\0';
+    if (os_platform_last_overlay_error(ov_err, sizeof(ov_err)) > 0u &&
+        ov_err[0] != '\0')
+      {
+        fprintf(out, "Last overlay err: %s\n", ov_err);
+      }
+  }
 
 #if !defined(__NuttX__) || defined(CONFIG_OS_DMA)
   {
@@ -1114,8 +1164,7 @@ static int cmd_info(const os_platform_boot_desc *bd, FILE *out)
   return 0;
 }
 
-static int cmd_detail(const os_platform_boot_desc *bd,
-                      const char *raw_arg,
+static int cmd_detail(const char *raw_arg,
                       const char *leaf,
                       FILE *out,
                       FILE *err)
@@ -1124,27 +1173,35 @@ static int cmd_detail(const os_platform_boot_desc *bd,
   const os_device_desc *con = os_platform_chosen_console();
   const char *bridge_path;
   uint32_t count = os_platform_device_count();
+  uint32_t alias_count = os_platform_alias_count();
+  bool aliases_unavail = alias_table_unavailable(alias_count);
+  os_device_state dev_state;
   char fam_buf[16];
   char kbuf[16];
   uint32_t i;
 
-  if (bd->aliases != NULL)
+  if (!aliases_unavail)
     {
-      for (i = 0u; i < bd->alias_count; i++)
+      for (i = 0u; i < alias_count; i++)
         {
-          const os_alias_entry *ae = &bd->aliases[i];
-          if (ae->alias != NULL && strcmp(ae->alias, leaf) == 0)
+          os_alias_entry ae;
+
+          if (!os_platform_alias_at(i, &ae))
             {
-              if (ae->target != NULL)
+              continue;
+            }
+          if (ae.alias != NULL && strcmp(ae.alias, leaf) == 0)
+            {
+              if (ae.target != NULL)
                 {
-                  dev = ae->target;
+                  dev = ae.target;
                   break;
                 }
 
               fprintf(err, "lsdev: alias '%s' (family=%s, %s) is unbound\n",
                       leaf,
-                      resolve_family_name(ae->family, fam_buf, sizeof(fam_buf)),
-                      ae->optional ? "optional" : "required");
+                      resolve_family_name(ae.family, fam_buf, sizeof(fam_buf)),
+                      ae.optional ? "optional" : "required");
               return 1;
             }
         }
@@ -1161,6 +1218,8 @@ static int cmd_detail(const os_platform_boot_desc *bd,
       return 1;
     }
 
+  dev_state = os_device_state_load_acq(dev);
+
   fprintf(out, "Path          : /dev/typed/%s\n", safe_name(dev->name));
   fprintf(out, "Compatible    : %s\n",
           (dev->compatible != NULL && dev->compatible[0] != '\0') ?
@@ -1168,7 +1227,7 @@ static int cmd_detail(const os_platform_boot_desc *bd,
   fprintf(out, "Family        : %s (id=%u)\n",
           resolve_family_name(dev->family, fam_buf, sizeof(fam_buf)),
           (unsigned int)dev->family);
-  fprintf(out, "State         : %s\n", state_label(dev->state));
+  fprintf(out, "State         : %s\n", state_label(dev_state));
   fprintf(out, "Stage         : %" PRIu32 " (%s)\n",
           (uint32_t)dev->init_level, stage_label(dev->init_level));
 
@@ -1200,7 +1259,7 @@ static int cmd_detail(const os_platform_boot_desc *bd,
     }
 
   fputs("Aliases       : ", out);
-  if (bd->aliases == NULL && bd->alias_count > 0u)
+  if (aliases_unavail)
     {
       fputs("(table unavailable)\n", out);
     }
@@ -1208,17 +1267,18 @@ static int cmd_detail(const os_platform_boot_desc *bd,
     {
       bool found = false;
 
-      if (bd->aliases != NULL)
+      for (i = 0u; i < alias_count; i++)
         {
-          for (i = 0u; i < bd->alias_count; i++)
+          os_alias_entry ae;
+
+          if (os_platform_alias_at(i, &ae) &&
+              ae.target == dev &&
+              ae.alias != NULL &&
+              ae.alias[0] != '\0')
             {
-              const os_alias_entry *ae = &bd->aliases[i];
-              if (ae->target == dev && ae->alias != NULL && ae->alias[0] != '\0')
-                {
-                  fprintf(out, "%s%s (%s)", found ? ", " : "", ae->alias,
-                          ae->optional ? "optional" : "required");
-                  found = true;
-                }
+              fprintf(out, "%s%s (%s)", found ? ", " : "", ae.alias,
+                      ae.optional ? "optional" : "required");
+              found = true;
             }
         }
       fputs(found ? "\n" : "(none)\n", out);
@@ -1234,7 +1294,7 @@ static int cmd_detail(const os_platform_boot_desc *bd,
     {
       if (dev == con)
         {
-          fputs(dev->state == OS_DEVICE_STATE_READY ?
+          fputs(dev_state == OS_DEVICE_STATE_READY ?
                   "/dev/console" : "/dev/console (not-ready)", out);
         }
       if (dev == con && bridge_path != NULL)
@@ -1329,12 +1389,21 @@ static int cmd_detail(const os_platform_boot_desc *bd,
         }
     }
 
-  if (dev->state != OS_DEVICE_STATE_READY)
+  if (dev_state != OS_DEVICE_STATE_READY)
     {
       const char *berr = os_platform_last_boot_error();
+      char ov_err[128];
+
       if (berr != NULL && berr[0] != '\0')
         {
           fprintf(out, "Last boot err : %s (global)\n", berr);
+        }
+
+      ov_err[0] = '\0';
+      if (os_platform_last_overlay_error(ov_err, sizeof(ov_err)) > 0u &&
+          ov_err[0] != '\0')
+        {
+          fprintf(out, "Overlay err   : %s (global)\n", ov_err);
         }
     }
 
@@ -1373,7 +1442,7 @@ int lsdev_run(int argc, char *const argv[], FILE *out, FILE *err)
           report_not_booted(err);
           return 1;
         }
-      return cmd_list(bd, out);
+      return cmd_list(out);
     }
 
   arg1 = argv[1];
@@ -1413,7 +1482,7 @@ int lsdev_run(int argc, char *const argv[], FILE *out, FILE *err)
           report_not_booted(err);
           return 1;
         }
-      return cmd_detail(bd, argv[2], leaf, out, err);
+      return cmd_detail(argv[2], leaf, out, err);
     }
 
   if (arg1[0] == '-')
@@ -1440,11 +1509,11 @@ int lsdev_run(int argc, char *const argv[], FILE *out, FILE *err)
 
       if (strcmp(arg1, "tree") == 0)
         {
-          return cmd_tree(bd, out);
+          return cmd_tree(out);
         }
       if (strcmp(arg1, "aliases") == 0)
         {
-          return cmd_aliases(bd, out);
+          return cmd_aliases(out);
         }
       return cmd_info(bd, out);
     }
@@ -1469,7 +1538,7 @@ int lsdev_run(int argc, char *const argv[], FILE *out, FILE *err)
         report_not_booted(err);
         return 1;
       }
-    return cmd_detail(bd, arg1, leaf, out, err);
+    return cmd_detail(arg1, leaf, out, err);
   }
 }
 

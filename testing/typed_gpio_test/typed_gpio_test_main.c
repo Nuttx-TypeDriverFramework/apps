@@ -11,6 +11,7 @@
 #include <nuttx/semaphore.h>
 #include <generated/typed/devices.h>
 #include <nuttx/typed/gpio.h>
+#include <nuttx/typed/platform.h>
 #include <nuttx/typed/types.h>
 
 #include <inttypes.h>
@@ -22,40 +23,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-typedef struct gpio_named_alias
-{
-  const char          *label;
-  const os_gpio_alias *alias;
-} gpio_named_alias;
-
-static const gpio_named_alias k_board_gpios[] =
-{
-#ifdef OS_ALIAS_LED0
-  { "led0",      OS_ALIAS_LED0 },
-#endif
-#ifdef OS_ALIAS_LED1
-  { "led1",      OS_ALIAS_LED1 },
-#endif
-#ifdef OS_ALIAS_LED2
-  { "led2",      OS_ALIAS_LED2 },
-#endif
-#ifdef OS_ALIAS_KEY0
-  { "key0",      OS_ALIAS_KEY0 },
-#endif
-#ifdef OS_ALIAS_WKUP
-  { "wkup",      OS_ALIAS_WKUP },
-#endif
-#ifdef OS_ALIAS_PHY_RST
-  { "phy_rst",   OS_ALIAS_PHY_RST },
-#endif
-#ifdef OS_ALIAS_GPIO_OUT0
-  { "gpio_out0", OS_ALIAS_GPIO_OUT0 },
-#endif
-#ifdef OS_ALIAS_GPIO_IN0
-  { "gpio_in0",  OS_ALIAS_GPIO_IN0 },
-#endif
-};
 
 static const char *dir_label(os_gpio_direction dir)
 {
@@ -104,36 +71,45 @@ static void print_usage(void)
 
 static int cmd_info(void)
 {
-  size_t count = sizeof(k_board_gpios) / sizeof(k_board_gpios[0]);
-  size_t i;
-  int found = 0;
+  uint32_t dev_count = os_platform_device_count();
+  uint32_t i;
+  uint32_t found = 0u;
+  uint32_t queried = 0u;
 
-  printf("%-10s %-4s %-3s %-5s %-4s %-6s %-6s %-7s %-8s\n",
-         "ALIAS", "DIR", "DRV", "PULL", "ALOW", "CAPS", "DEBms", "EDGES", "LEVEL");
+  printf("%-12s %-4s %-3s %-5s %-4s %-6s %-6s %-7s %-8s\n",
+         "DEVICE", "DIR", "DRV", "PULL", "ALOW", "CAPS", "DEBms", "EDGES", "LEVEL");
 
-  for (i = 0u; i < count; i++)
+  for (i = 0u; i < dev_count; i++)
     {
+      const os_device_desc *dev = os_platform_device_at(i);
+      const char *name;
       os_gpio h = OS_GPIO_INVALID;
       os_gpio_info info;
       os_gpio_state st;
       os_gpio_level lvl = OS_GPIO_INACTIVE;
       os_result res;
 
-      res = os_gpio_open(k_board_gpios[i].alias, &h);
-      if (res.code == OS_NOT_FOUND)
+      if (dev == NULL || dev->family != OS_FAMILY_GPIO)
         {
-          printf("%-10s <not present on this DTB>\n", k_board_gpios[i].label);
+          continue;
+        }
+
+      found++;
+      name = (dev->name != NULL) ? dev->name : "<unnamed>";
+      res = os_gpio_open_device(dev, &h);
+      if (res.code == OS_BUSY)
+        {
+          printf("%-12s <busy (in use)>\n", name);
           continue;
         }
 
       if (res.code != OS_OK)
         {
-          printf("%-10s [FAIL] open err=%u\n",
-                 k_board_gpios[i].label, (unsigned)res.code);
+          printf("%-12s [FAIL] open err=%u\n", name, (unsigned)res.code);
           continue;
         }
 
-      found++;
+      queried++;
       memset(&info, 0, sizeof(info));
       memset(&st, 0, sizeof(st));
 
@@ -149,8 +125,8 @@ static int cmd_info(void)
 
       if (res.code == OS_OK)
         {
-          printf("%-10s %-4s %-3s %-5s %-4s 0x%02" PRIx32 "   %-6" PRIu32 " %-7" PRIu32 " %-8s\n",
-                 k_board_gpios[i].label,
+          printf("%-12s %-4s %-3s %-5s %-4s 0x%02" PRIx32 "   %-6" PRIu32 " %-7" PRIu32 " %-8s\n",
+                 name,
                  dir_label(info.direction),
                  drive_label(info.drive),
                  pull_label(info.pull),
@@ -162,14 +138,14 @@ static int cmd_info(void)
         }
       else
         {
-          printf("%-10s [FAIL] query err=%u\n",
-                 k_board_gpios[i].label, (unsigned)res.code);
+          printf("%-12s [FAIL] query err=%u\n", name, (unsigned)res.code);
         }
 
       (void)os_gpio_close(h, OS_DEADLINE_MS(500));
     }
 
-  printf("[INFO] %d GPIO alias(es) active.\n", found);
+  printf("[INFO] %" PRIu32 " GPIO device(s) found (%" PRIu32 " queried).\n",
+         found, queried);
   return 0;
 }
 

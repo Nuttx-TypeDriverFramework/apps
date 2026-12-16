@@ -1,15 +1,24 @@
 /****************************************************************************
  * apps/testing/typed_dtb_tool/typed_dtb_tool_main.c
  *
- * Controller-agnostic, chip-agnostic safe DTB partition utility (dtb_tool)
- * built exclusively on <nuttx/typed/mtd.h> and <nuttx/typed/platform.h>.
+ * Controller-agnostic, chip-agnostic DTB runtime overlay & Flash partition
+ * utility (dtb_tool) built exclusively on <nuttx/typed/platform.h> and
+ * (when CONFIG_OS_MTD is enabled) <nuttx/typed/mtd.h>.
  *
  * Subcommands:
- *   dtb_tool [-d <alias-or-path>] status
- *   dtb_tool [-d <alias-or-path>] verify <file>
- *   dtb_tool [-d <alias-or-path>] burn <file>
- *   dtb_tool [-d <alias-or-path>] restore-default
- *   dtb_tool [-d <alias-or-path>] erase
+ *   dtb_tool apply <file>
+ *   dtb_tool [-d <alias-or-path>] status            (CONFIG_OS_MTD)
+ *   dtb_tool [-d <alias-or-path>] verify <file>     (CONFIG_OS_MTD)
+ *   dtb_tool [-d <alias-or-path>] burn <file>       (CONFIG_OS_MTD)
+ *   dtb_tool [-d <alias-or-path>] restore-default   (CONFIG_OS_MTD)
+ *   dtb_tool [-d <alias-or-path>] erase             (CONFIG_OS_MTD)
+ *
+ * Runtime Overlay Apply (Apply-Once, Zero Blob-Lifetime Coupling):
+ *   1. Validate regular file size in [1..OS_PLATFORM_OVERLAY_MAX_BYTES]
+ *      before allocating RAM.
+ *   2. Call os_platform_apply_dtb(buf, len) and immediately free(buf).
+ *   3. Report ready/overlay counts on success, or status code/domain/detail
+ *      plus os_platform_last_overlay_error() on partial or full failure.
  *
  * Power-Loss Safety (Commit-Word-Last / Reverse-Commit):
  *   1. Full RAM os_dtb_check() + exact be32(blob+4) == file_size BEFORE
@@ -36,11 +45,245 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <nuttx/typed/platform.h>
+#include <nuttx/typed/types.h>
 #ifdef CONFIG_OS_MTD
 #  include <nuttx/typed/mtd.h>
-#  include <nuttx/typed/platform.h>
-#  include <nuttx/typed/types.h>
 #endif
+
+static bool load_file_to_ram(const char *file_path,
+                             uint64_t min_bytes,
+                             uint64_t max_bytes,
+                             uint8_t **out_buf,
+                             uint32_t *out_size)
+{
+  struct stat st;
+  uint32_t file_size;
+  uint8_t *buf;
+  uint32_t done = 0u;
+  int fd;
+
+  *out_buf  = NULL;
+  *out_size = 0u;
+
+  fd = open(file_path, O_RDONLY);
+  if (fd < 0)
+    {
+      printf("dtb_tool: open(\"%s\") failed (errno=%d)\n", file_path, errno);
+      return false;
+    }
+
+  if (fstat(fd, &st) < 0)
+    {
+      printf("dtb_tool: fstat(\"%s\") failed (errno=%d)\n", file_path, errno);
+      close(fd);
+      return false;
+    }
+
+  if (!S_ISREG(st.st_mode))
+    {
+      printf("dtb_tool: \"%s\" is not a regular file\n", file_path);
+      close(fd);
+      return false;
+    }
+
+  if (st.st_size <= 0 ||
+      (uint64_t)st.st_size < min_bytes ||
+      (uint64_t)st.st_size > max_bytes ||
+      (uint64_t)st.st_size > (uint64_t)UINT32_MAX)
+    {
+      printf("dtb_tool: \"%s\" size %" PRId64 " B out of range "
+             "[%" PRIu64 "..%" PRIu64 "]\n",
+             file_path,
+             (int64_t)st.st_size,
+             min_bytes,
+             max_bytes);
+      close(fd);
+      return false;
+    }
+
+  file_size = (uint32_t)st.st_size;
+  buf = (uint8_t *)malloc(file_size);
+  if (buf == NULL)
+    {
+      printf("dtb_tool: out of memory (%" PRIu32 " B)\n", file_size);
+      close(fd);
+      return false;
+    }
+
+  while (done < file_size)
+    {
+      ssize_t n = read(fd, buf + done, (size_t)(file_size - done));
+      if (n < 0)
+        {
+          if (errno == EINTR)
+            {
+              continue;
+            }
+
+          printf("dtb_tool: read(\"%s\") failed (errno=%d)\n",
+                 file_path, errno);
+          close(fd);
+          free(buf);
+          return false;
+        }
+
+      if (n == 0)
+        {
+          printf("dtb_tool: unexpected EOF reading \"%s\" at %" PRIu32
+                 "/%" PRIu32 " B\n",
+                 file_path, done, file_size);
+          close(fd);
+          free(buf);
+          return false;
+        }
+
+      done += (uint32_t)n;
+    }
+
+  close(fd);
+  *out_buf  = buf;
+  *out_size = file_size;
+  return true;
+}
+
+static const char *status_code_label(uint16_t code)
+{
+  switch (code)
+    {
+      case OS_OK:
+        return "OK";
+      case OS_BUSY:
+        return "BUSY";
+      case OS_NO_MEMORY:
+        return "NO_MEMORY";
+      case OS_INVALID_ARGUMENT:
+        return "INVALID_ARGUMENT";
+      case OS_NOT_FOUND:
+        return "NOT_FOUND";
+      case OS_TYPE_MISMATCH:
+        return "TYPE_MISMATCH";
+      case OS_ALREADY_EXISTS:
+        return "ALREADY_EXISTS";
+      case OS_PERMISSION_DENIED:
+        return "PERMISSION_DENIED";
+      case OS_UNSUPPORTED:
+        return "UNSUPPORTED";
+      case OS_IO_ERROR:
+        return "IO_ERROR";
+      case OS_UNAVAILABLE:
+        return "UNAVAILABLE";
+      case OS_CONFIG_CONFLICT:
+        return "CONFIG_CONFLICT";
+      case OS_INVALID_CONTEXT:
+        return "INVALID_CONTEXT";
+      case OS_PARTIAL_FAILURE:
+        return "PARTIAL_FAILURE";
+      case OS_DEPENDENCY_FAILED:
+        return "DEPENDENCY_FAILED";
+      case OS_DMA_UNREACHABLE:
+        return "DMA_UNREACHABLE";
+      case OS_ALIGNMENT_ERROR:
+        return "ALIGNMENT_ERROR";
+      default:
+        return "ERROR";
+    }
+}
+
+static uint32_t count_ready_devices(uint32_t start, uint32_t end)
+{
+  uint32_t ready = 0u;
+  uint32_t i;
+
+  for (i = start; i < end; i++)
+    {
+      if (os_device_state_load_acq(os_platform_device_at(i)) ==
+          OS_DEVICE_STATE_READY)
+        {
+          ready++;
+        }
+    }
+
+  return ready;
+}
+
+static int cmd_apply(const char *file_path)
+{
+  uint8_t *buf = NULL;
+  uint32_t file_size = 0u;
+  uint32_t before_devs;
+  uint32_t before_aliases;
+  uint32_t after_devs;
+  uint32_t after_aliases;
+  uint32_t added_devs;
+  uint32_t added_aliases;
+  uint32_t overlay_ready;
+  uint32_t total_ready;
+  char err_msg[128];
+  os_result res;
+
+  if (!load_file_to_ram(file_path, 1u, (uint64_t)OS_PLATFORM_OVERLAY_MAX_BYTES,
+                        &buf, &file_size))
+    {
+      return EXIT_FAILURE;
+    }
+
+  before_devs = os_platform_device_count();
+  before_aliases = os_platform_alias_count();
+  res = os_platform_apply_dtb(buf, file_size);
+  free(buf);
+  buf = NULL;
+
+  after_devs = os_platform_device_count();
+  after_aliases = os_platform_alias_count();
+  added_devs = (after_devs >= before_devs) ? (after_devs - before_devs) : 0u;
+  added_aliases = (after_aliases >= before_aliases)
+                    ? (after_aliases - before_aliases)
+                    : 0u;
+  overlay_ready = count_ready_devices(before_devs, after_devs);
+  total_ready = count_ready_devices(0u, after_devs);
+
+  if (res.code == OS_OK)
+    {
+      printf("dtb_tool: PASS: applied overlay \"%s\" (%" PRIu32 " B): "
+             "+%" PRIu32 " devices (%" PRIu32 " ready), +%" PRIu32
+             " new aliases; total=%" PRIu32 " devices (%" PRIu32 " ready)\n",
+             file_path, file_size,
+             added_devs, overlay_ready, added_aliases,
+             after_devs, total_ready);
+      return EXIT_SUCCESS;
+    }
+
+  err_msg[0] = '\0';
+  (void)os_platform_last_overlay_error(err_msg, sizeof(err_msg));
+
+  if (res.code == OS_PARTIAL_FAILURE)
+    {
+      printf("dtb_tool: PARTIAL_FAILURE: overlay \"%s\" (%" PRIu32 " B): "
+             "code=%u (%s) domain=%u detail=%" PRIu32 "; "
+             "+%" PRIu32 " devices (%" PRIu32 " ready), "
+             "total=%" PRIu32 " devices (%" PRIu32 " ready)\n",
+             file_path, file_size,
+             (unsigned int)res.code, status_code_label(res.code),
+             (unsigned int)res.domain, res.detail,
+             added_devs, overlay_ready, after_devs, total_ready);
+    }
+  else
+    {
+      printf("dtb_tool: FAIL: apply \"%s\" (%" PRIu32 " B): "
+             "code=%u (%s) domain=%u detail=%" PRIu32 "\n",
+             file_path, file_size,
+             (unsigned int)res.code, status_code_label(res.code),
+             (unsigned int)res.domain, res.detail);
+    }
+
+  if (err_msg[0] != '\0')
+    {
+      printf("dtb_tool: overlay_error: %s\n", err_msg);
+    }
+
+  return EXIT_FAILURE;
+}
 
 #ifdef CONFIG_OS_MTD
 
@@ -474,95 +717,6 @@ static bool validate_ram_dtb(const uint8_t *blob,
   return true;
 }
 
-static bool load_file_to_ram(const char *file_path,
-                             uint64_t max_bytes,
-                             uint8_t **out_buf,
-                             uint32_t *out_size)
-{
-  struct stat st;
-  uint32_t file_size;
-  uint8_t *buf;
-  uint32_t done = 0u;
-  int fd;
-
-  *out_buf  = NULL;
-  *out_size = 0u;
-
-  if (stat(file_path, &st) < 0)
-    {
-      printf("dtb_tool: stat(\"%s\") failed (errno=%d)\n", file_path, errno);
-      return false;
-    }
-
-  if (!S_ISREG(st.st_mode))
-    {
-      printf("dtb_tool: \"%s\" is not a regular file\n", file_path);
-      return false;
-    }
-
-  if (st.st_size < (off_t)DTB_TOOL_FDT_HDR_BYTES ||
-      (uint64_t)st.st_size > max_bytes ||
-      (uint64_t)st.st_size > (uint64_t)UINT32_MAX)
-    {
-      printf("dtb_tool: \"%s\" size %" PRIu64 " B out of range "
-             "[%u..%" PRIu64 "]\n",
-             file_path,
-             (uint64_t)st.st_size,
-             DTB_TOOL_FDT_HDR_BYTES,
-             max_bytes);
-      return false;
-    }
-
-  file_size = (uint32_t)st.st_size;
-  buf = (uint8_t *)malloc(file_size);
-  if (buf == NULL)
-    {
-      printf("dtb_tool: out of memory (%" PRIu32 " B)\n", file_size);
-      return false;
-    }
-
-  fd = open(file_path, O_RDONLY);
-  if (fd < 0)
-    {
-      printf("dtb_tool: open(\"%s\") failed (errno=%d)\n", file_path, errno);
-      free(buf);
-      return false;
-    }
-
-  while (done < file_size)
-    {
-      ssize_t n = read(fd, buf + done, (size_t)(file_size - done));
-      if (n < 0)
-        {
-          if (errno == EINTR)
-            {
-              continue;
-            }
-
-          printf("dtb_tool: read(\"%s\") failed (errno=%d)\n", file_path, errno);
-          close(fd);
-          free(buf);
-          return false;
-        }
-
-      if (n == 0)
-        {
-          printf("dtb_tool: unexpected EOF reading \"%s\" at %" PRIu32 "/%" PRIu32 " B\n",
-                 file_path, done, file_size);
-          close(fd);
-          free(buf);
-          return false;
-        }
-
-      done += (uint32_t)n;
-    }
-
-  close(fd);
-  *out_buf  = buf;
-  *out_size = file_size;
-  return true;
-}
-
 /* Shared Commit-Word-Last programming & dual post-program verification pipeline */
 static int program_dtb_commit_word_last(
     os_mtd mtd,
@@ -746,7 +900,7 @@ static int cmd_status(const char *dev_path)
 
   printf("DTB boot status:\n");
   printf("  board       : %s\n", board_name != NULL ? board_name : "<unknown>");
-  printf("  active      : %s (boot_flags=0x%08" PRIX32 "%s%s)\n",
+  printf("  active      : %s (boot_flags=0x%08" PRIX32 "%s%s%s)\n",
          (boot_flags & OS_BOOT_FLAG_FALLBACK_DTB) != 0u
              ? "EMBEDDED_DEFAULT_DTB"
              : "EXTERNAL_DTB",
@@ -754,6 +908,9 @@ static int cmd_status(const char *dev_path)
          (boot_flags & OS_BOOT_FLAG_FALLBACK_DTB) != 0u ? " FALLBACK_DTB" : "",
          (boot_flags & OS_BOOT_FLAG_FINGERPRINT_MISMATCH) != 0u
              ? " FINGERPRINT_MISMATCH"
+             : "",
+         (boot_flags & OS_BOOT_FLAG_OVERLAY_APPLIED) != 0u
+             ? " OVERLAY_APPLIED"
              : "");
   printf("  default_dtb : %" PRIu32 " B\n", desc->default_dtb_size);
   printf("  fingerprint : ");
@@ -822,7 +979,8 @@ static int cmd_verify(const char *dev_path, const char *file_path)
 
   (void)os_mtd_close(mtd, OS_DEADLINE_MS(2000));
 
-  if (!load_file_to_ram(file_path, info.total_bytes, &buf, &file_size))
+  if (!load_file_to_ram(file_path, DTB_TOOL_FDT_HDR_BYTES, info.total_bytes,
+                        &buf, &file_size))
     {
       return EXIT_FAILURE;
     }
@@ -848,7 +1006,8 @@ static int cmd_burn(const char *dev_path, const char *file_path)
       return EXIT_FAILURE;
     }
 
-  if (!load_file_to_ram(file_path, info.total_bytes, &buf, &file_size))
+  if (!load_file_to_ram(file_path, DTB_TOOL_FDT_HDR_BYTES, info.total_bytes,
+                        &buf, &file_size))
     {
       goto cleanup;
     }
@@ -954,34 +1113,89 @@ cleanup:
   return ret;
 }
 
+#endif /* CONFIG_OS_MTD */
+
 static void print_usage(void)
 {
   printf("Usage:\n");
+  printf("  dtb_tool apply <file>                       (max %" PRIu32 " B)\n",
+         (uint32_t)OS_PLATFORM_OVERLAY_MAX_BYTES);
+#ifdef CONFIG_OS_MTD
   printf("  dtb_tool [-d <alias-or-path>] status\n");
   printf("  dtb_tool [-d <alias-or-path>] verify <file>\n");
   printf("  dtb_tool [-d <alias-or-path>] burn <file>\n");
   printf("  dtb_tool [-d <alias-or-path>] restore-default\n");
   printf("  dtb_tool [-d <alias-or-path>] erase\n");
   printf("Default MTD device: %s\n", DTB_TOOL_DEFAULT_PATH);
+#else
+  printf("  (Flash partition commands require CONFIG_OS_MTD)\n");
+#endif
 }
-
-#endif /* CONFIG_OS_MTD */
 
 int main(int argc, char *argv[])
 {
-#ifndef CONFIG_OS_MTD
-  (void)argc;
-  (void)argv;
-  printf("dtb_tool: CONFIG_OS_MTD is not enabled in this firmware.\n");
-  return EXIT_FAILURE;
-#else
-  char dev_path[DTB_TOOL_PATH_MAX];
-  const char *dev_spec = NULL;
   const char *cmd;
   int idx = 1;
+#ifdef CONFIG_OS_MTD
+  char dev_path[DTB_TOOL_PATH_MAX];
+  const char *dev_spec = NULL;
+#endif
 
+  if (argc < 2 || argv == NULL || argv[1] == NULL)
+    {
+      print_usage();
+      return EXIT_FAILURE;
+    }
+
+  if (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0 ||
+      strcmp(argv[1], "help") == 0)
+    {
+      if (argc != 2)
+        {
+          print_usage();
+          return EXIT_FAILURE;
+        }
+
+      print_usage();
+      return EXIT_SUCCESS;
+    }
+
+  if (strcmp(argv[1], "apply") == 0)
+    {
+      if (argc != 3 || argv[2] == NULL || argv[2][0] == '\0')
+        {
+          print_usage();
+          return EXIT_FAILURE;
+        }
+
+      return cmd_apply(argv[2]);
+    }
+
+#ifndef CONFIG_OS_MTD
+  cmd = argv[idx];
+  if (strcmp(cmd, "-d") == 0 ||
+      strcmp(cmd, "status") == 0 ||
+      strcmp(cmd, "verify") == 0 ||
+      strcmp(cmd, "burn") == 0 ||
+      strcmp(cmd, "restore-default") == 0 ||
+      strcmp(cmd, "erase") == 0)
+    {
+      printf("dtb_tool: Flash partition commands require CONFIG_OS_MTD "
+             "(only 'dtb_tool apply <file>' is available).\n");
+      return EXIT_FAILURE;
+    }
+
+  print_usage();
+  return EXIT_FAILURE;
+#else
   if (argc >= 3 && strcmp(argv[1], "-d") == 0)
     {
+      if (argv[2] == NULL || argv[2][0] == '\0')
+        {
+          print_usage();
+          return EXIT_FAILURE;
+        }
+
       dev_spec = argv[2];
       idx = 3;
     }
@@ -992,13 +1206,20 @@ int main(int argc, char *argv[])
       return EXIT_FAILURE;
     }
 
-  if (idx >= argc)
+  if (idx >= argc || argv[idx] == NULL)
     {
       print_usage();
       return EXIT_FAILURE;
     }
 
   cmd = argv[idx];
+  if (strcmp(cmd, "apply") == 0)
+    {
+      printf("dtb_tool: '-d' does not apply to runtime overlay 'apply'\n");
+      print_usage();
+      return EXIT_FAILURE;
+    }
+
   if (strcmp(cmd, "status") == 0)
     {
       if (idx + 1 != argc)
@@ -1012,7 +1233,7 @@ int main(int argc, char *argv[])
 
   if (strcmp(cmd, "verify") == 0)
     {
-      if (idx + 2 != argc)
+      if (idx + 2 != argc || argv[idx + 1] == NULL || argv[idx + 1][0] == '\0')
         {
           print_usage();
           return EXIT_FAILURE;
@@ -1023,7 +1244,7 @@ int main(int argc, char *argv[])
 
   if (strcmp(cmd, "burn") == 0)
     {
-      if (idx + 2 != argc)
+      if (idx + 2 != argc || argv[idx + 1] == NULL || argv[idx + 1][0] == '\0')
         {
           print_usage();
           return EXIT_FAILURE;
