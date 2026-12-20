@@ -1,0 +1,7 @@
+{
+  "id": "NuttX.apps",
+  "kind": "apps",
+  "version": "1.0.0",
+  "displayName": "NuttX Built-in Applications",
+  "description": "Apache NuttX built-in applications, NSH shell, and typed driver test suites."
+}
